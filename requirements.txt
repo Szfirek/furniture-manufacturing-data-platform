@@ -1,0 +1,3 @@
+pyodbc
+Faker
+python-dotenv
