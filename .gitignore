@@ -19,8 +19,7 @@ dist/
 .mypy_cache/
 .ruff_cache/
 
-# Project-specific (jeśli config.py ma być lokalny/sekretny)
-config.py
+
 
 # Logs & local artifacts
 *.log

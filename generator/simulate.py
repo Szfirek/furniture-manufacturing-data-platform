@@ -3,12 +3,14 @@
 simulate.py — Symulator ruchu w firmie produkcyjnej + testy weryfikacyjne.
 
 Wymagania:
-    pip install pyodbc faker
+    pip install pyodbc faker python-dotenv
 """
 
 from __future__ import annotations
 
+import argparse
 import logging
+import os
 import random
 import uuid
 from collections import Counter
@@ -18,16 +20,35 @@ from decimal import Decimal
 from typing import Optional
 
 import pyodbc
+from dotenv import load_dotenv
 from faker import Faker
 
+load_dotenv()
 
-CONN_STR = (
-    "DRIVER={ODBC Driver 18 for SQL Server};"
-        r"SERVER=LAPHP\SQLEXPRESS;"   
-        "DATABASE=FurnitureSourceDB;"
+MSSQL_DRIVER = os.getenv("MSSQL_DRIVER", "ODBC Driver 18 for SQL Server")
+MSSQL_SERVER = os.getenv("MSSQL_SERVER", r"localhost\SQLEXPRESS")
+MSSQL_DATABASE = os.getenv("MSSQL_DATABASE", "FurnitureSourceDB")
+MSSQL_TRUSTED = os.getenv("MSSQL_TRUSTED_CONNECTION", "yes")
+MSSQL_USER = os.getenv("MSSQL_USER")
+MSSQL_PASSWORD = os.getenv("MSSQL_PASSWORD")
+
+if MSSQL_TRUSTED.lower() in ("yes", "true", "1") or not MSSQL_USER:
+    CONN_STR = (
+        f"DRIVER={{{MSSQL_DRIVER}}};"
+        f"SERVER={MSSQL_SERVER};"
+        f"DATABASE={MSSQL_DATABASE};"
         "Trusted_Connection=yes;"
-        "TrustServerCertificate=yes;"  
-)
+        "TrustServerCertificate=yes;"
+    )
+else:
+    CONN_STR = (
+        f"DRIVER={{{MSSQL_DRIVER}}};"
+        f"SERVER={MSSQL_SERVER};"
+        f"DATABASE={MSSQL_DATABASE};"
+        f"UID={MSSQL_USER};"
+        f"PWD={MSSQL_PASSWORD};"
+        "TrustServerCertificate=yes;"
+    )
 
 END_DATE = date.today()
 # symulacja 6 miesiecy wstecz
@@ -36,7 +57,7 @@ START_DATE = END_DATE - timedelta(days=180)
 INITIAL_INDIVIDUALS = 30        # poczatkowa liczba klientow indywidualnych
 INITIAL_COMPANIES = 15          # poczatkowa ilosc klientow firmowych
 
-DEFAULT_DAILY_RBH = Decimal("40.00")        # Domyślna dzienna liczba RBH 
+DEFAULT_DAILY_RBH = Decimal("48.00")        # Domyślna dzienna liczba RBH 
 
 
 ''' ==== Prawdopodobieństwa zdarzeń ==== '''
@@ -99,6 +120,14 @@ def fetch_last_resultset(cursor: pyodbc.Cursor) -> list[tuple]:     # Dane zwroc
 def drain_cursor(cursor: pyodbc.Cursor) -> None:            # Zabezpieczenie procedur przed bledem ODBC
     while cursor.nextset():
         pass
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=["backfill", "daily"], default="backfill")
+    parser.add_argument("--days", type=int, default=180)
+    parser.add_argument("--date", type=date.fromisoformat, default=None)
+    return parser.parse_args()
 
 
 # =============================================================================
@@ -474,6 +503,21 @@ def step_discounts_and_payments(conn: pyodbc.Connection,newly_created_orders: li
                 stats.errors[f"RozliczPlatnosc: {str(exc)[:80]}"] += 1
 
     due_txs = [tx for tx, due in deferred_due_dates.items() if due <= dzien]
+    cur.execute(
+        """
+        SELECT p.IdTransakcji
+        FROM dbo.Platnosci p
+        JOIN dbo.MetodyPlatnosci m ON m.MetodaID = p.MetodaID
+        WHERE p.Status = 'OCZEKUJACA'
+          AND m.CzyOdroczona = 1
+          AND DATEDIFF(day, CAST(p.DataUtworzenia AS date), ?) >= 10
+        """,
+        dzien,
+    )
+    for (tx_id,) in cur.fetchall():
+        if tx_id not in deferred_due_dates and tx_id not in due_txs:
+            due_txs.append(tx_id)
+
     if due_txs:
         cur.execute("SELECT IdTransakcji FROM dbo.Platnosci WHERE Status = 'OCZEKUJACA'")
         still_pending = {r[0] for r in cur.fetchall()}
@@ -573,11 +617,20 @@ def step_production_and_shipping(conn: pyodbc.Connection,delayed_jobs: dict[int,
 
     cur.execute(
         """
-        SELECT ZamowienieID
-        FROM dbo.Zamowienia
-        WHERE Status = 'GOTOWE_DO_WYSYLKI'
-        ORDER BY ZamowienieID
-        """
+        SELECT z.ZamowienieID
+        FROM dbo.Zamowienia z
+        WHERE z.Status = 'GOTOWE_DO_WYSYLKI'
+          AND CAST(z.DataZlozenia AS date) < ?
+          AND NOT EXISTS (
+              SELECT 1
+              FROM dbo.ZleceniaProdukcyjne zp
+              WHERE zp.ZamowienieID = z.ZamowienieID
+                AND zp.DataZakonczenia >= ?
+          )
+        ORDER BY z.ZamowienieID
+        """,
+        dzien,
+        dzien,
     )
     for (zam_id,) in cur.fetchall():
         try:
@@ -790,39 +843,44 @@ def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje
 # =============================================================================
 
 def main() -> None:
+    args = parse_args()
+    end_date = args.date or END_DATE
+    start_date = end_date if args.mode == "daily" else end_date - timedelta(days=args.days)
+
     stats = SimStats()
     log.info("Łączenie z bazą SQL Server...")
 
     # autocommit=True jest celowe: procedury składowane same zarządzają transakcjami i sp_getapplock
     with pyodbc.connect(CONN_STR, autocommit=True) as conn:
-        max_rabat, payment_methods = ensure_prerequisites_and_calendar(conn, START_DATE, END_DATE)
-        factory = DataFactory(conn, seed=RANDOM_SEED)
+        max_rabat, payment_methods = ensure_prerequisites_and_calendar(conn, start_date, end_date)
+        factory = DataFactory(conn, seed=RANDOM_SEED if args.mode == "backfill" else None)
 
-        # --- DZIEŃ 0: Klienci początkowi ---
-        day_zero = START_DATE - timedelta(days=1)
-        log.info(
-            "Dzień 0 (%s): generowanie %d osób prywatnych i %d firm...",
-            day_zero,
-            INITIAL_INDIVIDUALS,
-            INITIAL_COMPANIES,
-        )
-        for _ in range(INITIAL_INDIVIDUALS):
-            add_client_with_addresses(conn, factory, "I", day_zero, stats)
-        for _ in range(INITIAL_COMPANIES):
-            add_client_with_addresses(conn, factory, "F", day_zero, stats)
+        if args.mode == "backfill":
+            # --- DZIEŃ 0: Klienci początkowi ---
+            day_zero = start_date - timedelta(days=1)
+            log.info(
+                "Dzień 0 (%s): generowanie %d osób prywatnych i %d firm...",
+                day_zero,
+                INITIAL_INDIVIDUALS,
+                INITIAL_COMPANIES,
+            )
+            for _ in range(INITIAL_INDIVIDUALS):
+                add_client_with_addresses(conn, factory, "I", day_zero, stats)
+            for _ in range(INITIAL_COMPANIES):
+                add_client_with_addresses(conn, factory, "F", day_zero, stats)
 
         # Słowniki stanu symulacji przenoszonego między dniami
         deferred_due_dates: dict[str, date] = {}
         delayed_jobs: dict[int, date] = {}
 
         # --- PĘTLA GŁÓWNA: DZIEŃ PO DNIU ---
-        dzien = START_DATE
-        total_days = (END_DATE - START_DATE).days + 1
-        log.info("Start symulacji: %s -> %s (%d dni)", START_DATE, END_DATE, total_days)
+        dzien = start_date
+        total_days = (end_date - start_date).days + 1
+        log.info("Start symulacji: %s -> %s (%d dni)", start_date, end_date, total_days)
 
         cur = conn.cursor()
 
-        while dzien <= END_DATE:
+        while dzien <= end_date:
             # 1. Nowi klienci (30% szansy na 1-2 klientów)
             if random.random() < PROB_NEW_CLIENTS_DAILY:
                 for _ in range(random.randint(1, 2)):
@@ -854,14 +912,15 @@ def main() -> None:
             client_ids = list(client_addresses.keys())
             # 2. Składanie zamówień 
             newly_created_orders: list[tuple[int, str]] = []
-            num_orders = draw_daily_order_count(dzien)
-            for _ in range(num_orders):
-                cid = random.choice(client_ids)
-                ctype, addr_ids = client_addresses[cid]
-                aid = random.choice(addr_ids)
-                zam_id = place_order(conn, cid, ctype, aid, active_product_ids, dzien, stats)
-                if zam_id is not None:
-                    newly_created_orders.append((zam_id, ctype))
+            if client_ids:
+                num_orders = draw_daily_order_count(dzien)
+                for _ in range(num_orders):
+                    cid = random.choice(client_ids)
+                    ctype, addr_ids = client_addresses[cid]
+                    aid = random.choice(addr_ids)
+                    zam_id = place_order(conn, cid, ctype, aid, active_product_ids, dzien, stats)
+                    if zam_id is not None:
+                        newly_created_orders.append((zam_id, ctype))
 
             # 3. Rabaty i płatności
             step_discounts_and_payments(
@@ -880,7 +939,7 @@ def main() -> None:
             # 5. Zdarzenia okresowe 
             step_periodic_events(conn, dzien, stats)
 
-            if dzien.day == 1 or dzien == END_DATE:
+            if dzien.day == 1 or dzien == end_date:
                 log.info(
                     "Postęp [%s]: przyjęte zamówienia=%d, wysłane=%d, anulowane=%d",
                     dzien,
