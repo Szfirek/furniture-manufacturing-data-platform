@@ -5,6 +5,7 @@ from contextlib import closing
 import pyodbc
 import psycopg
 from dotenv import load_dotenv
+from psycopg import sql
 
 
 # ==================================================
@@ -378,35 +379,110 @@ def extract_full(table: dict) -> list[tuple]:
 
 
 # ==================================================
+# WATERMARK MANAGEMENT
+# ==================================================
+
+def save_watermark(cur, name, version, upserted, deleted):
+
+    cur.execute("""
+        INSERT INTO raw.etl_watermarks (
+            table_name,
+            last_sync_version,
+            last_run_at,
+            rows_upserted,
+            rows_deleted
+        )
+        VALUES (%s, %s, NOW(), %s, %s)
+
+        ON CONFLICT (table_name)
+        DO UPDATE SET
+            last_sync_version = EXCLUDED.last_sync_version,
+            last_run_at       = EXCLUDED.last_run_at,
+            rows_upserted     = EXCLUDED.rows_upserted,
+            rows_deleted      = EXCLUDED.rows_deleted
+    """, (name, version, upserted, deleted))
+
+
+
+# ==================================================
+# FULL LOAD
+# ==================================================
+
+def full_load(table: dict) -> int:
+
+    if table["strategy"] != "full":
+        raise ValueError("Ta tabela wymaga strategii incremental")
+
+    rows = extract_full(table)
+
+    target = sql.Identifier("raw", table["target_table"])
+
+    columns = sql.SQL(", ").join(
+        sql.Identifier(col)
+        for col in table["columns"].values()
+    )
+
+    copy_query = sql.SQL(
+        "COPY {} ({}) FROM STDIN"
+    ).format(target, columns)
+
+    with get_postgres_connection() as conn, conn.cursor() as cur:
+        if conn.info.dbname != "furniture_dwh":
+            raise ValueError("Sprawdź PG_DB w .env")
+        cur.execute(
+            sql.SQL("TRUNCATE TABLE {}").format(target)
+        )
+        with cur.copy(copy_query) as copy:
+            for row in rows:
+                copy.write_row(row)
+        save_watermark(
+            cur,
+            table["source_table"],
+            None,
+            len(rows),
+            0
+        )
+
+    return len(rows)
+
+
+
+
+
+# ==================================================
 # MAIN
 # ==================================================
 
 if __name__ == "__main__":
+
+    only_table = "Kraje"
+
     total_rows = 0
     total_tables = 0
 
-    print("=" * 50)
-    print("FULL LOAD - DATA EXTRACTION")
-    print("=" * 50)
+    print("=" * 60)
+    print("FULL LOAD - MS SQL SERVER -> POSTGRESQL")
+    print("=" * 60)
 
     for table in TABLES_CONFIG:
 
         if table["strategy"] != "full":
             continue
 
-        rows = extract_full(table)
+        if only_table is not None and table["source_table"] != only_table:
+            continue
 
-        row_count = len(rows)
+        row_count = full_load(table)
 
         total_rows += row_count
         total_tables += 1
 
         print(
             f"{table['source_table']:<25} | "
-            f"Extracted: {row_count}"
+            f"Loaded: {row_count}"
         )
 
-    print("=" * 50)
+    print("=" * 60)
     print(f"Total tables: {total_tables}")
     print(f"Total rows:   {total_rows}")
-    print("=" * 50)
+    print("=" * 60)
