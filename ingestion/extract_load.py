@@ -585,13 +585,15 @@ def run_initial_load(only_table=None):
 
     with closing(get_mssql_connection()) as source:
 
-        source.autocommit = False
+        source.autocommit = True
 
         cursor = source.cursor()
 
         cursor.execute(
             "SET TRANSACTION ISOLATION LEVEL SNAPSHOT"
         )
+
+        source.autocommit = False
 
         minimum_versions = {
             table["source_table"]: get_min_valid_version(
