@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS raw.magazyn_produktow (
     produkt_id     int NOT NULL,
     stan_fizyczny  int NOT NULL ,
     zarezerwowane int NOT NULL ,
-    dostepne INTEGER,,
+    dostepne INTEGER,
     stan_minimalny int NOT NULL ,
     _loaded_at      TIMESTAMP NOT NULL  DEFAULT NOW(),    
     CONSTRAINT PK_MagazynProduktow PRIMARY KEY (produkt_id)
