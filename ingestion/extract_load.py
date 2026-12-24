@@ -455,7 +455,7 @@ def full_load(table: dict) -> int:
 
 if __name__ == "__main__":
 
-    only_table = "Kraje"
+    only_table = None
 
     total_rows = 0
     total_tables = 0
