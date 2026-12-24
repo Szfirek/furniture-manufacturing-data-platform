@@ -276,14 +276,14 @@ MSSQL_PASSWORD = os.getenv("MSSQL_PASSWORD")
 MSSQL_TRUST_CERT = os.getenv("MSSQL_TRUST_SERVER_CERTIFICATE", "no")
 
 
-if MSSQL_TRUSTED.lower() in ("yes", "true", "1") or not MSSQL_USER:
+if MSSQL_TRUSTED.lower() in ("yes", "true", "1"):
     MSSQL_CONN_STR = (
     f"DRIVER={{{MSSQL_DRIVER}}};"
     f"SERVER={MSSQL_SERVER};"
     f"DATABASE={MSSQL_DATABASE};"
-    f"Trusted_Connection={MSSQL_TRUSTED};"
+    "Trusted_Connection=yes;"
     "Encrypt=yes;"
-    "TrustServerCertificate=yes;"
+    f"TrustServerCertificate={MSSQL_TRUST_CERT};"
     )
 else:
     if not MSSQL_USER or not MSSQL_PASSWORD:
