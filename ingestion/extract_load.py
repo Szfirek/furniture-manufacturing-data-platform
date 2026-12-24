@@ -358,25 +358,109 @@ def test_connections():
 # DATA EXTRACTION
 # ==================================================
 
-def extract_full(table: dict) -> list[tuple]:
-
-    source_table = table["source_table"]
-    source_columns = list(table["columns"].keys())
+def read_all_rows(cur, table: dict) -> list[tuple]:
 
     columns = ", ".join(
-        f"[{column}]" for column in source_columns
+        f"[{column}]" for column in table["columns"]
     )
 
-    query = f"SELECT {columns} FROM dbo.[{source_table}]"
+    query = (
+        f"SELECT {columns} "
+        f"FROM dbo.[{table['source_table']}]"
+    )
+
+    cur.execute(query)
+
+    return [tuple(row) for row in cur]
+
+
+def extract_full(table: dict) -> list[tuple]:
 
     with closing(get_mssql_connection()) as source:
+        return read_all_rows(source.cursor(), table)
+
+
+# ==================================================
+# CHANGE TRACKING
+# ==================================================
+
+def get_current_version(cursor) -> int:
+
+    cursor.execute(
+        "SELECT CHANGE_TRACKING_CURRENT_VERSION()"
+    )
+
+    version = cursor.fetchone()[0]
+
+    if version is None:
+        raise RuntimeError(
+            "Change Tracking is not enabled for the database"
+        )
+
+    return version
+
+
+def get_min_valid_version(cursor, table_name: str) -> int:
+
+    query = """
+        SELECT CHANGE_TRACKING_MIN_VALID_VERSION(
+            OBJECT_ID(?, 'U')
+        )
+    """
+
+    cursor.execute(query, f"dbo.{table_name}")
+
+    version = cursor.fetchone()[0]
+
+    if version is None:
+        raise RuntimeError(
+            f"Cannot obtain Change Tracking version for {table_name}"
+        )
+
+    return version
+
+def check_change_tracking():
+
+    with closing(get_mssql_connection()) as source:
+
         cursor = source.cursor()
-        cursor.execute(query)
 
-        rows = [tuple(row) for row in cursor]
+        cursor.execute(
+            "SET TRANSACTION ISOLATION LEVEL SNAPSHOT"
+        )
 
-    return rows
+        try:
+            current_version = get_current_version(cursor)
 
+            print("=" * 60)
+            print("CHANGE TRACKING STATUS")
+            print("=" * 60)
+
+            print(f"Current version: {current_version}")
+            print("-" * 60)
+
+            for table in TABLES_CONFIG:
+
+                if table["strategy"] != "incremental":
+                    continue
+
+                table_name = table["source_table"]
+
+                min_version = get_min_valid_version(
+                    cursor,
+                    table_name
+                )
+
+                print(
+                    f"{table_name:<25} | "
+                    f"Min valid version: {min_version}"
+                )
+
+            source.commit()
+
+        except Exception:
+            source.rollback()
+            raise
 
 # ==================================================
 # WATERMARK MANAGEMENT
@@ -401,19 +485,31 @@ def save_watermark(cur, name, version, upserted, deleted):
             rows_upserted     = EXCLUDED.rows_upserted,
             rows_deleted      = EXCLUDED.rows_deleted
     """, (name, version, upserted, deleted))
+def get_watermarks() -> dict:
+
+    with get_postgres_connection() as conn:
+
+        if conn.info.dbname != "furniture_dwh":
+            raise ValueError("Sprawdź PG_DB w .env")
+
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT
+                table_name,
+                last_sync_version
+            FROM raw.etl_watermarks
+        """)
+
+        return dict(cursor.fetchall())
 
 
 
 # ==================================================
-# FULL LOAD
+# RAW TABLE REPLACEMENT
 # ==================================================
 
-def full_load(table: dict) -> int:
-
-    if table["strategy"] != "full":
-        raise ValueError("Ta tabela wymaga strategii incremental")
-
-    rows = extract_full(table)
+def replace_raw(table: dict, rows: list[tuple], version) -> int:
 
     target = sql.Identifier("raw", table["target_table"])
 
@@ -427,18 +523,22 @@ def full_load(table: dict) -> int:
     ).format(target, columns)
 
     with get_postgres_connection() as conn, conn.cursor() as cur:
+
         if conn.info.dbname != "furniture_dwh":
             raise ValueError("Sprawdź PG_DB w .env")
+
         cur.execute(
             sql.SQL("TRUNCATE TABLE {}").format(target)
         )
+
         with cur.copy(copy_query) as copy:
             for row in rows:
                 copy.write_row(row)
+
         save_watermark(
             cur,
             table["source_table"],
-            None,
+            version,
             len(rows),
             0
         )
@@ -446,7 +546,119 @@ def full_load(table: dict) -> int:
     return len(rows)
 
 
+# ==================================================
+# FULL LOAD
+# ==================================================
 
+def full_load(table: dict) -> int:
+
+    if table["strategy"] != "full":
+        raise ValueError("Ta tabela wymaga strategii incremental")
+
+    rows = extract_full(table)
+
+    return replace_raw(table, rows, None)
+
+
+
+# ==================================================
+# INITIAL LOAD AND FULL RESYNC
+# ==================================================
+
+def run_initial_load(only_table=None):
+    tables = [
+        table for table in TABLES_CONFIG
+        if table["strategy"] == "incremental"
+        and (
+            only_table is None
+            or table["source_table"] == only_table
+        )
+    ]
+
+    if not tables:
+        raise ValueError(
+            f"Brak tabeli incremental: {only_table}"
+        )
+
+    versions = get_watermarks()
+    batches = []
+
+    with closing(get_mssql_connection()) as source:
+
+        source.autocommit = False
+
+        cursor = source.cursor()
+
+        cursor.execute(
+            "SET TRANSACTION ISOLATION LEVEL SNAPSHOT"
+        )
+
+        minimum_versions = {
+            table["source_table"]: get_min_valid_version(
+                cursor,
+                table["source_table"]
+            )
+            for table in tables
+        }
+
+        current_version = get_current_version(cursor)
+
+        if (
+            current_version is None
+            or None in minimum_versions.values()
+        ):
+            raise RuntimeError(
+                "Brak wersji CT. Sprawdź konfigurację i uprawnienia."
+            )
+
+        print(f"Current CT version: {current_version}")
+
+        for table in tables:
+
+            name = table["source_table"]
+
+            last_version = versions.get(name)
+            min_version = minimum_versions[name]
+
+            if last_version is None:
+                mode = "INITIAL LOAD"
+
+            elif last_version < min_version:
+                mode = "FULL RESYNC"
+
+            elif last_version > current_version:
+                raise RuntimeError(
+                    f"{name}: watermark przekracza wersję źródła"
+                )
+
+            elif last_version == current_version:
+                print(f"{name:<25} | NO CHANGES")
+                continue
+
+            else:
+                print(f"{name:<25} | INCREMENTAL PENDING")
+                continue
+
+            rows = read_all_rows(cursor, table)
+
+            batches.append((table, mode, rows))
+
+        source.commit()
+
+    for table, mode, rows in batches:
+
+        row_count = replace_raw(
+            table,
+            rows,
+            current_version
+        )
+
+        print(
+            f"{table['source_table']:<25} | "
+            f"{mode:<15} | "
+            f"Rows: {row_count} | "
+            f"Version: {current_version}"
+        )
 
 
 # ==================================================
