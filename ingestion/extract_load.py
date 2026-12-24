@@ -353,5 +353,60 @@ def test_connections():
         print(f"Target products: {target_products}")
 
 
+# ==================================================
+# DATA EXTRACTION
+# ==================================================
+
+def extract_full(table: dict) -> list[tuple]:
+
+    source_table = table["source_table"]
+    source_columns = list(table["columns"].keys())
+
+    columns = ", ".join(
+        f"[{column}]" for column in source_columns
+    )
+
+    query = f"SELECT {columns} FROM dbo.[{source_table}]"
+
+    with closing(get_mssql_connection()) as source:
+        cursor = source.cursor()
+        cursor.execute(query)
+
+        rows = [tuple(row) for row in cursor]
+
+    return rows
+
+
+# ==================================================
+# MAIN
+# ==================================================
+
 if __name__ == "__main__":
-    test_connections()
+    total_rows = 0
+    total_tables = 0
+
+    print("=" * 50)
+    print("FULL LOAD - DATA EXTRACTION")
+    print("=" * 50)
+
+    for table in TABLES_CONFIG:
+
+        if table["strategy"] != "full":
+            continue
+
+        rows = extract_full(table)
+
+        row_count = len(rows)
+
+        total_rows += row_count
+        total_tables += 1
+
+        print(
+            f"{table['source_table']:<25} | "
+            f"Extracted: {row_count}"
+        )
+
+    print("=" * 50)
+    print(f"Total tables: {total_tables}")
+    print(f"Total rows:   {total_rows}")
+    print("=" * 50)
