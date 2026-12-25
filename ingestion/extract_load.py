@@ -561,6 +561,172 @@ def full_load(table: dict) -> int:
 
 
 
+# ==================================================
+# INCREMENTAL LOAD — ETAP 4.7
+# ==================================================
+
+
+def build_change_query(table):
+    """Generuje T-SQL z nazw zapisanych w TABLES_CONFIG."""
+    name = table["source_table"]
+    pk = table["primary_key"]
+
+    # Dla DELETE wiersz s nie istnieje. Wszystkie części klucza czytamy z ct.
+    fields = ", ".join(
+        f"ct.[{col}]" if col in pk else f"s.[{col}]"
+        for col in table["columns"]
+    )
+    join_on = " AND ".join(f"s.[{key}] = ct.[{key}]" for key in pk)
+
+    return f"""
+        DECLARE @last_version bigint = ?;
+        SELECT ct.SYS_CHANGE_OPERATION, {fields}
+        FROM CHANGETABLE(CHANGES dbo.[{name}], @last_version) AS ct
+        LEFT JOIN dbo.[{name}] AS s ON {join_on}
+    """
+
+
+def extract_changes(cursor, table, last_version):
+    """Odczytuje dane do UPSERT i osobno klucze do DELETE."""
+    source_columns = list(table["columns"])
+    key_indices = [source_columns.index(key) for key in table["primary_key"]]
+    upserts, deletes = [], []
+
+    cursor.execute(build_change_query(table), last_version)
+    for row in cursor:
+        operation, *values = row
+        if operation in ("I", "U"):
+            upserts.append(tuple(values))
+        elif operation == "D":
+            deletes.append(tuple(values[i] for i in key_indices))
+        else:
+            raise ValueError(f"Nieznana operacja Change Tracking: {operation}")
+
+    return upserts, deletes
+
+
+def upsert_rows(cur, table, rows):
+    if not rows:
+        return
+
+    target = sql.Identifier("raw", table["target_table"])
+    columns = list(table["columns"].values())
+    keys = [table["columns"][key] for key in table["primary_key"]]
+    assignments = [
+        sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(col))
+        for col in columns if col not in keys
+    ]
+    assignments.append(sql.SQL("_loaded_at = NOW()"))
+
+    query = sql.SQL("""
+        INSERT INTO {} ({}) VALUES ({})
+        ON CONFLICT ({}) DO UPDATE SET {}
+    """).format(
+        target,
+        sql.SQL(", ").join(map(sql.Identifier, columns)),
+        sql.SQL(", ").join(sql.Placeholder() for _ in columns),
+        sql.SQL(", ").join(map(sql.Identifier, keys)),
+        sql.SQL(", ").join(assignments),
+    )
+    cur.executemany(query, rows)
+
+
+def delete_rows(cur, table, rows):
+    if not rows:
+        return
+
+    target = sql.Identifier("raw", table["target_table"])
+    keys = [table["columns"][key] for key in table["primary_key"]]
+    where = sql.SQL(" AND ").join(
+        sql.SQL("{} = %s").format(sql.Identifier(key)) for key in keys
+    )
+    cur.executemany(sql.SQL("DELETE FROM {} WHERE {}").format(target, where), rows)
+
+
+def apply_changes(table, upserts, deletes, current_version):
+    """Jedna transakcja dla danych i zakładki jednej tabeli."""
+    with get_postgres_connection() as conn, conn.cursor() as cur:
+        if conn.info.dbname != "furniture_dwh":
+            raise ValueError("Sprawdź PG_DB w .env")
+
+        upsert_rows(cur, table, upserts)
+        delete_rows(cur, table, deletes)
+
+        # Liczymy odebrane operacje CT. Wersja może wzrosnąć przy obu licznikach 0.
+        save_watermark(
+            cur, table["source_table"], current_version, len(upserts), len(deletes)
+        )
+
+
+def select_mode(last, minimum, current):
+    if minimum is None or current is None:
+        raise RuntimeError("Brak wersji CT. Sprawdź konfigurację i uprawnienia.")
+    if last is None:
+        return "INITIAL"
+    if last > current:
+        raise RuntimeError(f"Watermark {last} przekracza wersję źródła {current}. Sprawdź bazę.")
+    if last < minimum:
+        return "RESYNC"
+    if last == current:
+        return "NO CHANGES"
+    return "DELTA"
+
+
+def read_batches(tables, versions, initial_only=False):
+    """Wspólna migawka źródła. Zwalniamy ją przed zapisem danych w PostgreSQL."""
+    tracked = [t["source_table"] for t in tables if t["strategy"] == "incremental"]
+    batches = []
+
+    with closing(get_mssql_connection()) as source:
+        source.autocommit = True
+        cursor = source.cursor()
+        cursor.execute("SET NOCOUNT ON")
+        if tracked:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL SNAPSHOT")
+        source.autocommit = False
+
+        try:
+            minimum = {n: get_min_valid_version(cursor, n) for n in tracked}
+            current = get_current_version(cursor) if tracked else None
+
+            for table in tables:
+                name = table["source_table"]
+                last = versions.get(name)
+                mode, version = "FULL", None
+
+                if table["strategy"] == "incremental":
+                    mode = select_mode(last, minimum[name], current)
+                    version = current
+                    if initial_only and mode in ("NO CHANGES", "DELTA"):
+                        print(f"{name} | SKIP | istnieje ważny watermark {last}")
+                        continue
+                elif table["strategy"] != "full":
+                    raise ValueError(f"Nieznana strategia dla {name}")
+
+                if mode in ("FULL", "INITIAL", "RESYNC"):
+                    upserts, deletes = read_all_rows(cursor, table), []
+                elif mode == "DELTA":
+                    upserts, deletes = extract_changes(cursor, table, last)
+                else:
+                    # Bez zapytania do CHANGETABLE. Odświeżymy tylko statystyki.
+                    upserts, deletes = [], []
+
+                batches.append((table, mode, version, upserts, deletes))
+
+            source.commit()
+        except Exception:
+            source.rollback()
+            raise
+
+    return batches
+
+
+def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, initial_only=False):
+    tables = [
+        t for t in TABLES_CONFIG
+        if (only_table is None or t["source_table"] == only_table)
+        and (not (incremental_only or initial_only) or t["strategy"] == "incremental")
+    ]
     if not tables:
         raise ValueError(f"Nie znaleziono tabeli dla tego wyboru: {only_table}")
 
