@@ -561,106 +561,40 @@ def full_load(table: dict) -> int:
 
 
 
-# ==================================================
-# INITIAL LOAD AND FULL RESYNC
-# ==================================================
-
-def run_initial_load(only_table=None):
-    tables = [
-        table for table in TABLES_CONFIG
-        if table["strategy"] == "incremental"
-        and (
-            only_table is None
-            or table["source_table"] == only_table
-        )
-    ]
-
     if not tables:
-        raise ValueError(
-            f"Brak tabeli incremental: {only_table}"
-        )
+        raise ValueError(f"Nie znaleziono tabeli dla tego wyboru: {only_table}")
 
-    versions = get_watermarks()
-    batches = []
+    # Jedna sesja utrzymuje blokadę aż do zakończenia zapisu ostatniej tabeli.
+    # Druga kopia tego samego programu nie odczyta w tym czasie starych zakładek.
+    with get_postgres_connection() as guard:
+        if guard.info.dbname != "furniture_dwh":
+            raise ValueError("Sprawdź PG_DB w .env")
+        guard.autocommit = True
+        if not dry_run:
+            locked = guard.execute("SELECT pg_try_advisory_lock(87342109)").fetchone()[0]
+            if not locked:
+                raise RuntimeError("Trwa już inna synchronizacja.")
 
-    with closing(get_mssql_connection()) as source:
-
-        source.autocommit = True
-
-        cursor = source.cursor()
-
-        cursor.execute(
-            "SET TRANSACTION ISOLATION LEVEL SNAPSHOT"
-        )
-
-        source.autocommit = False
-
-        minimum_versions = {
-            table["source_table"]: get_min_valid_version(
-                cursor,
-                table["source_table"]
-            )
-            for table in tables
-        }
-
-        current_version = get_current_version(cursor)
-
-        if (
-            current_version is None
-            or None in minimum_versions.values()
-        ):
-            raise RuntimeError(
-                "Brak wersji CT. Sprawdź konfigurację i uprawnienia."
-            )
-
-        print(f"Current CT version: {current_version}")
-
-        for table in tables:
-
+        versions = get_watermarks()
+        batches = read_batches(tables, versions, initial_only)
+        for table, mode, version, upserts, deletes in batches:
             name = table["source_table"]
+            if not dry_run:
+                if mode in ("FULL", "INITIAL", "RESYNC"):
+                    replace_raw(table, upserts, version)
+                else:
+                    apply_changes(table, upserts, deletes, version)
 
-            last_version = versions.get(name)
-            min_version = minimum_versions[name]
+            print(
+                f"{'PLAN' if dry_run else 'OK'} | {name:<22} | {mode:<10} | "
+                f"upsert={len(upserts)} | delete={len(deletes)} | "
+                f"CT {versions.get(name)} -> {version}"
+            )
 
-            if last_version is None:
-                mode = "INITIAL LOAD"
 
-            elif last_version < min_version:
-                mode = "FULL RESYNC"
-
-            elif last_version > current_version:
-                raise RuntimeError(
-                    f"{name}: watermark przekracza wersję źródła"
-                )
-
-            elif last_version == current_version:
-                print(f"{name:<25} | NO CHANGES")
-                continue
-
-            else:
-                print(f"{name:<25} | INCREMENTAL PENDING")
-                continue
-
-            rows = read_all_rows(cursor, table)
-
-            batches.append((table, mode, rows))
-
-        source.commit()
-
-    for table, mode, rows in batches:
-
-        row_count = replace_raw(
-            table,
-            rows,
-            current_version
-        )
-
-        print(
-            f"{table['source_table']:<25} | "
-            f"{mode:<15} | "
-            f"Rows: {row_count} | "
-            f"Version: {current_version}"
-        )
+# Zachowujemy dotychczasowe wywołanie z 4.6 dla samego INITIAL / RESYNC.
+def run_initial_load(only_table=None):
+    run_pipeline(only_table, initial_only=True)
 
 
 # ==================================================
@@ -668,35 +602,11 @@ def run_initial_load(only_table=None):
 # ==================================================
 
 if __name__ == "__main__":
+    import argparse
 
-    only_table = None
-
-    total_rows = 0
-    total_tables = 0
-
-    print("=" * 60)
-    print("FULL LOAD - MS SQL SERVER -> POSTGRESQL")
-    print("=" * 60)
-
-    for table in TABLES_CONFIG:
-
-        if table["strategy"] != "full":
-            continue
-
-        if only_table is not None and table["source_table"] != only_table:
-            continue
-
-        row_count = full_load(table)
-
-        total_rows += row_count
-        total_tables += 1
-
-        print(
-            f"{table['source_table']:<25} | "
-            f"Loaded: {row_count}"
-        )
-
-    print("=" * 60)
-    print(f"Total tables: {total_tables}")
-    print(f"Total rows:   {total_rows}")
-    print("=" * 60)
+    parser = argparse.ArgumentParser(description="MS SQL Server → PostgreSQL raw")
+    parser.add_argument("--table", choices=[t["source_table"] for t in TABLES_CONFIG])
+    parser.add_argument("--incremental-only", action="store_true", help="Tylko tabele z CT")
+    parser.add_argument("--dry-run", action="store_true", help="Odczytaj dane bez zapisu")
+    args = parser.parse_args()
+    run_pipeline(args.table, incremental_only=args.incremental_only, dry_run=args.dry_run)
