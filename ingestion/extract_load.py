@@ -1,11 +1,24 @@
 import os
+import logging
 from pathlib import Path
 from contextlib import closing
-
 import pyodbc
 import psycopg
 from dotenv import load_dotenv
 from psycopg import sql
+import argparse
+from datetime import date
+from uuid import uuid4
+import time
+
+
+
+# ==================================================
+# LOGGING
+# ==================================================
+
+logger = logging.getLogger(__name__)
+
 
 
 # ==================================================
@@ -562,16 +575,14 @@ def full_load(table: dict) -> int:
 
 
 # ==================================================
-# INCREMENTAL LOAD — ETAP 4.7
+# INCREMENTAL LOAD
 # ==================================================
 
 
 def build_change_query(table):
-    """Generuje T-SQL z nazw zapisanych w TABLES_CONFIG."""
     name = table["source_table"]
     pk = table["primary_key"]
 
-    # Dla DELETE wiersz s nie istnieje. Wszystkie części klucza czytamy z ct.
     fields = ", ".join(
         f"ct.[{col}]" if col in pk else f"s.[{col}]"
         for col in table["columns"]
@@ -587,7 +598,6 @@ def build_change_query(table):
 
 
 def extract_changes(cursor, table, last_version):
-    """Odczytuje dane do UPSERT i osobno klucze do DELETE."""
     source_columns = list(table["columns"])
     key_indices = [source_columns.index(key) for key in table["primary_key"]]
     upserts, deletes = [], []
@@ -644,7 +654,6 @@ def delete_rows(cur, table, rows):
 
 
 def apply_changes(table, upserts, deletes, current_version):
-    """Jedna transakcja dla danych i zakładki jednej tabeli."""
     with get_postgres_connection() as conn, conn.cursor() as cur:
         if conn.info.dbname != "furniture_dwh":
             raise ValueError("Sprawdź PG_DB w .env")
@@ -652,7 +661,6 @@ def apply_changes(table, upserts, deletes, current_version):
         upsert_rows(cur, table, upserts)
         delete_rows(cur, table, deletes)
 
-        # Liczymy odebrane operacje CT. Wersja może wzrosnąć przy obu licznikach 0.
         save_watermark(
             cur, table["source_table"], current_version, len(upserts), len(deletes)
         )
@@ -673,7 +681,6 @@ def select_mode(last, minimum, current):
 
 
 def read_batches(tables, versions, initial_only=False):
-    """Wspólna migawka źródła. Zwalniamy ją przed zapisem danych w PostgreSQL."""
     tracked = [t["source_table"] for t in tables if t["strategy"] == "incremental"]
     batches = []
 
@@ -697,8 +704,10 @@ def read_batches(tables, versions, initial_only=False):
                 if table["strategy"] == "incremental":
                     mode = select_mode(last, minimum[name], current)
                     version = current
+                    if mode == "RESYNC":
+                        logger.warning("%s | RESYNC | Last version: %d | Minimum valid version: %d | Full synchronization required",name, last, minimum[name])  
                     if initial_only and mode in ("NO CHANGES", "DELTA"):
-                        print(f"{name} | SKIP | istnieje ważny watermark {last}")
+                        logger.info("%s | SKIP | istnieje ważny watermark %s", name, last)                        
                         continue
                 elif table["strategy"] != "full":
                     raise ValueError(f"Nieznana strategia dla {name}")
@@ -708,7 +717,6 @@ def read_batches(tables, versions, initial_only=False):
                 elif mode == "DELTA":
                     upserts, deletes = extract_changes(cursor, table, last)
                 else:
-                    # Bez zapytania do CHANGETABLE. Odświeżymy tylko statystyki.
                     upserts, deletes = [], []
 
                 batches.append((table, mode, version, upserts, deletes))
@@ -722,6 +730,9 @@ def read_batches(tables, versions, initial_only=False):
 
 
 def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, initial_only=False):
+    pipeline_start = time.perf_counter()
+    logger.info("Starting data ingestion pipeline")
+
     tables = [
         t for t in TABLES_CONFIG
         if (only_table is None or t["source_table"] == only_table)
@@ -729,9 +740,12 @@ def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, init
     ]
     if not tables:
         raise ValueError(f"Nie znaleziono tabeli dla tego wyboru: {only_table}")
+    
+    logger.info("Selected tables: %d", len(tables))
+    logger.info("Dry-run status: %s", dry_run)
+    logger.info("Incremental_only status: %s", incremental_only)
+    logger.info("Selected table:  %s", only_table)
 
-    # Jedna sesja utrzymuje blokadę aż do zakończenia zapisu ostatniej tabeli.
-    # Druga kopia tego samego programu nie odczyta w tym czasie starych zakładek.
     with get_postgres_connection() as guard:
         if guard.info.dbname != "furniture_dwh":
             raise ValueError("Sprawdź PG_DB w .env")
@@ -742,23 +756,30 @@ def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, init
                 raise RuntimeError("Trwa już inna synchronizacja.")
 
         versions = get_watermarks()
+        extract_start = time.perf_counter()
         batches = read_batches(tables, versions, initial_only)
+        extract_duration = time.perf_counter() - extract_start
+        logger.info("Data extraction completed in %.3f seconds",extract_duration)
+
         for table, mode, version, upserts, deletes in batches:
             name = table["source_table"]
             if not dry_run:
+                load_start = time.perf_counter()
                 if mode in ("FULL", "INITIAL", "RESYNC"):
                     replace_raw(table, upserts, version)
+                    load_duration = time.perf_counter()
                 else:
                     apply_changes(table, upserts, deletes, version)
-
-            print(
-                f"{'PLAN' if dry_run else 'OK'} | {name:<22} | {mode:<10} | "
-                f"upsert={len(upserts)} | delete={len(deletes)} | "
-                f"CT {versions.get(name)} -> {version}"
-            )
+                    load_duration = time.perf_counter()
+                load_time = load_duration - load_start
+                logger.info("%s loaded in %.3f seconds", name,load_time)
 
 
-# Zachowujemy dotychczasowe wywołanie z 4.6 dla samego INITIAL / RESYNC.
+            status = "PLAN" if dry_run else "OK"
+            logger.info("%s | %-22s | %-10s | upsert=%d | delete=%d | CT %s -> %s",status,name,mode,len(upserts),len(deletes),versions.get(name),version)
+    pipeline_duration = time.perf_counter() - pipeline_start
+    logger.info("Pipeline completed successfully in %.3f seconds",pipeline_duration)
+
 def run_initial_load(only_table=None):
     run_pipeline(only_table, initial_only=True)
 
@@ -768,8 +789,19 @@ def run_initial_load(only_table=None):
 # ==================================================
 
 if __name__ == "__main__":
-    import argparse
-
+    run_id = uuid4().hex[:10]
+    log_dir = BASE_DIR / "logs"
+    log_dir.mkdir(exist_ok=True)
+    log_file = log_dir / f"ingestion_{date.today().isoformat()}.log"
+    logging.basicConfig(
+        level=logging.INFO,
+        format=f"%(asctime)s | %(levelname)s | RUN_ID={run_id} | %(message)s",        
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(log_file, mode="a", encoding="utf-8")
+        ]
+    )
     parser = argparse.ArgumentParser(description="MS SQL Server → PostgreSQL raw")
     parser.add_argument("--table", choices=[t["source_table"] for t in TABLES_CONFIG])
     parser.add_argument("--incremental-only", action="store_true", help="Tylko tabele z CT")
