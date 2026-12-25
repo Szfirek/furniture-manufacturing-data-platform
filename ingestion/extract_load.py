@@ -731,80 +731,106 @@ def read_batches(tables, versions, initial_only=False):
 
 def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, initial_only=False):
     pipeline_start = time.perf_counter()
-    logger.info("Starting data ingestion pipeline")
-
-    tables = [
-        t for t in TABLES_CONFIG
-        if (only_table is None or t["source_table"] == only_table)
-        and (not (incremental_only or initial_only) or t["strategy"] == "incremental")
-    ]
-    if not tables:
-        raise ValueError(f"Nie znaleziono tabeli dla tego wyboru: {only_table}")
-    
-    logger.info("Selected tables: %d", len(tables))
+    stage = "INITIALIZATION"
+    current_table = None
+    committed_tables = 0
+    last_committed = None
     logger.info("Dry-run status: %s", dry_run)
-    logger.info("Incremental_only status: %s", incremental_only)
-    logger.info("Selected table:  %s", only_table)
+    logger.info("Incremental only: %s", incremental_only)
+    logger.info("Initial only: %s", initial_only)
+    logger.info("Selected table: %s", only_table)
 
-    with get_postgres_connection() as guard:
-        if guard.info.dbname != "furniture_dwh":
-            raise ValueError("Sprawdź PG_DB w .env")
-        guard.autocommit = True
-        if not dry_run:
-            locked = guard.execute("SELECT pg_try_advisory_lock(87342109)").fetchone()[0]
-            if not locked:
-                raise RuntimeError("Trwa już inna synchronizacja.")
-
-        versions = get_watermarks()
-        extract_start = time.perf_counter()
-        batches = read_batches(tables, versions, initial_only)
-        extract_duration = time.perf_counter() - extract_start
-        logger.info("Data extraction completed in %.3f seconds",extract_duration)
-
-        total_batches = len(batches)
-        skipped_tables = len(tables) - total_batches
-
-        committed_tables = 0
-        total_upserts = 0
-        total_deletes = 0
-        last_committed = None
+    try:
+        logger.info("Starting data ingestion pipeline")
+        stage = "VALIDATION"
+        tables = [
+            t for t in TABLES_CONFIG
+            if (only_table is None or t["source_table"] == only_table)
+            and (not (incremental_only or initial_only) or t["strategy"] == "incremental")
+        ]
+        if not tables:
+            raise ValueError(f"Nie znaleziono tabeli dla tego wyboru: {only_table}")
         
-        for index, (table, mode, version, upserts, deletes) in enumerate(batches, start=1):
-            name = table["source_table"]
-            logger.info("[%d/%d] Processing table: %s | Mode: %s",index,total_batches,name,mode)
+        logger.info("Selected tables: %d", len(tables))
+        logger.info("Dry-run status: %s", dry_run)
+        logger.info("Incremental_only status: %s", incremental_only)
+        logger.info("Selected table:  %s", only_table)
+        stage = "CONNECTION"
+        with get_postgres_connection() as guard:
+            if guard.info.dbname != "furniture_dwh":
+                raise ValueError("Sprawdź PG_DB w .env")
+            guard.autocommit = True
             if not dry_run:
-                load_start = time.perf_counter()
-                if mode in ("FULL", "INITIAL", "RESYNC"):
-                    replace_raw(table, upserts, version)
-                    load_duration = time.perf_counter()
-                else:
-                    apply_changes(table, upserts, deletes, version)
-                    load_duration = time.perf_counter()
-                committed_tables += 1
-                last_committed = name
-                load_time = load_duration - load_start
-                logger.info("%s loaded in %.3f seconds", name,load_time)
+                stage = "LOCK"
+                locked = guard.execute("SELECT pg_try_advisory_lock(87342109)").fetchone()[0]
+                if not locked:
+                    raise RuntimeError("Trwa już inna synchronizacja.")
 
-            total_upserts += len(upserts)
-            total_deletes += len(deletes)
-            status = "PLAN" if dry_run else "OK"
-            logger.info("%s | %-22s | %-10s | upsert=%d | delete=%d | CT %s -> %s",status,name,mode,len(upserts),len(deletes),versions.get(name),version)
-    pipeline_duration = time.perf_counter() - pipeline_start
+            stage = "WATERMARKS"
+            versions = get_watermarks()
+            stage = "EXTRACT"
+            extract_start = time.perf_counter()
+            batches = read_batches(tables, versions, initial_only)
+            extract_duration = time.perf_counter() - extract_start
+            logger.info("Data extraction completed in %.3f seconds",extract_duration)
 
-    logger.info("=" * 50)
-    logger.info("PIPELINE SUMMARY")
-    logger.info("=" * 50)
-    logger.info("Dry run: %s", dry_run)
-    logger.info("Selected tables: %d", len(tables))
-    logger.info("Skipped tables: %d", skipped_tables)
-    logger.info("Committed tables: %d", committed_tables)
-    logger.info("Total upsert rows: %d", total_upserts)
-    logger.info("Total delete operations: %d", total_deletes)
-    logger.info("Last committed table: %s", last_committed)
-    logger.info("Pipeline duration: %.3f seconds", pipeline_duration)
-    logger.info("=" * 50)
-    logger.info("Pipeline completed successfully")
-    logger.info("=" * 50)
+            total_batches = len(batches)
+            skipped_tables = len(tables) - total_batches
+
+            total_upserts = 0
+            total_deletes = 0
+            for index, (table, mode, version, upserts, deletes) in enumerate(batches, start=1):
+                name = table["source_table"]
+                current_table = name
+                stage = "PLAN" if dry_run else "LOAD"
+                logger.info("[%d/%d] Processing table: %s | Mode: %s",index,total_batches,name,mode)
+                if not dry_run:
+                    load_start = time.perf_counter()
+                    if mode in ("FULL", "INITIAL", "RESYNC"):
+                        replace_raw(table, upserts, version)
+                        load_duration = time.perf_counter()
+                    else:
+                        apply_changes(table, upserts, deletes, version)
+                        load_duration = time.perf_counter()
+                    committed_tables += 1
+                    last_committed = name
+                    load_time = load_duration - load_start
+                    logger.info("%s loaded in %.3f seconds", name,load_time)
+
+                total_upserts += len(upserts)
+                total_deletes += len(deletes)
+                status = "PLAN" if dry_run else "OK"
+                logger.info("%s | %-22s | %-10s | upsert=%d | delete=%d | CT %s -> %s",status,name,mode,len(upserts),len(deletes),versions.get(name),version)
+            current_table = None
+        pipeline_duration = time.perf_counter() - pipeline_start
+        stage = "SUMMARY"
+        logger.info("=" * 50)
+        logger.info("PIPELINE SUMMARY")
+        logger.info("=" * 50)
+        logger.info("Dry run: %s", dry_run)
+        logger.info("Selected tables: %d", len(tables))
+        logger.info("Skipped tables: %d", skipped_tables)
+        logger.info("Committed tables: %d", committed_tables)
+        logger.info("Total upsert rows: %d", total_upserts)
+        logger.info("Total delete operations: %d", total_deletes)
+        logger.info("Last committed table: %s", last_committed)
+        logger.info("Pipeline duration: %.3f seconds", pipeline_duration)
+        logger.info("=" * 50)
+        logger.info("Pipeline completed successfully")
+        logger.info("=" * 50)
+    except Exception as exc:
+        pipeline_duration = time.perf_counter() - pipeline_start
+        logger.error("=" * 50)
+        logger.error("PIPELINE FAILED")
+        logger.error("=" * 50)
+        logger.error("Stage: %s", stage)
+        logger.error("Current table: %s", current_table)
+        logger.error("Last committed table: %s",last_committed)
+        logger.error("Committed tables: %d", committed_tables)
+        logger.error("Error type: %s", type(exc).__name__)
+        logger.error("Pipeline duration: %.3f", pipeline_duration)
+        logger.error("=" * 50)
+        raise
 
 def run_initial_load(only_table=None):
     run_pipeline(only_table, initial_only=True)
