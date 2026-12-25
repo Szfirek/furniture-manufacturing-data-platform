@@ -752,9 +752,6 @@ def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, init
             raise ValueError(f"Nie znaleziono tabeli dla tego wyboru: {only_table}")
         
         logger.info("Selected tables: %d", len(tables))
-        logger.info("Dry-run status: %s", dry_run)
-        logger.info("Incremental_only status: %s", incremental_only)
-        logger.info("Selected table:  %s", only_table)
         stage = "CONNECTION"
         with get_postgres_connection() as guard:
             if guard.info.dbname != "furniture_dwh":
@@ -807,7 +804,6 @@ def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, init
         logger.info("=" * 50)
         logger.info("PIPELINE SUMMARY")
         logger.info("=" * 50)
-        logger.info("Dry run: %s", dry_run)
         logger.info("Selected tables: %d", len(tables))
         logger.info("Skipped tables: %d", skipped_tables)
         logger.info("Committed tables: %d", committed_tables)
@@ -840,7 +836,7 @@ def run_initial_load(only_table=None):
 # MAIN
 # ==================================================
 
-if __name__ == "__main__":
+def main() -> int:    
     run_id = uuid4().hex[:10]
     log_dir = BASE_DIR / "logs"
     log_dir.mkdir(exist_ok=True)
@@ -859,4 +855,15 @@ if __name__ == "__main__":
     parser.add_argument("--incremental-only", action="store_true", help="Tylko tabele z CT")
     parser.add_argument("--dry-run", action="store_true", help="Odczytaj dane bez zapisu")
     args = parser.parse_args()
-    run_pipeline(args.table, incremental_only=args.incremental_only, dry_run=args.dry_run)
+    try:
+        run_pipeline(args.table, incremental_only=args.incremental_only, dry_run=args.dry_run)
+        return 0
+    except KeyboardInterrupt:
+        logger.warning("Pipeline interrupted by user")
+        return 130
+    except Exception:
+        return 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
