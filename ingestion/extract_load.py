@@ -761,8 +761,17 @@ def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, init
         extract_duration = time.perf_counter() - extract_start
         logger.info("Data extraction completed in %.3f seconds",extract_duration)
 
-        for table, mode, version, upserts, deletes in batches:
+        total_batches = len(batches)
+        skipped_tables = len(tables) - total_batches
+
+        committed_tables = 0
+        total_upserts = 0
+        total_deletes = 0
+        last_committed = None
+        
+        for index, (table, mode, version, upserts, deletes) in enumerate(batches, start=1):
             name = table["source_table"]
+            logger.info("[%d/%d] Processing table: %s | Mode: %s",index,total_batches,name,mode)
             if not dry_run:
                 load_start = time.perf_counter()
                 if mode in ("FULL", "INITIAL", "RESYNC"):
@@ -771,14 +780,31 @@ def run_pipeline(only_table=None, *, incremental_only=False, dry_run=False, init
                 else:
                     apply_changes(table, upserts, deletes, version)
                     load_duration = time.perf_counter()
+                committed_tables += 1
+                last_committed = name
                 load_time = load_duration - load_start
                 logger.info("%s loaded in %.3f seconds", name,load_time)
 
-
+            total_upserts += len(upserts)
+            total_deletes += len(deletes)
             status = "PLAN" if dry_run else "OK"
             logger.info("%s | %-22s | %-10s | upsert=%d | delete=%d | CT %s -> %s",status,name,mode,len(upserts),len(deletes),versions.get(name),version)
     pipeline_duration = time.perf_counter() - pipeline_start
-    logger.info("Pipeline completed successfully in %.3f seconds",pipeline_duration)
+
+    logger.info("=" * 50)
+    logger.info("PIPELINE SUMMARY")
+    logger.info("=" * 50)
+    logger.info("Dry run: %s", dry_run)
+    logger.info("Selected tables: %d", len(tables))
+    logger.info("Skipped tables: %d", skipped_tables)
+    logger.info("Committed tables: %d", committed_tables)
+    logger.info("Total upsert rows: %d", total_upserts)
+    logger.info("Total delete operations: %d", total_deletes)
+    logger.info("Last committed table: %s", last_committed)
+    logger.info("Pipeline duration: %.3f seconds", pipeline_duration)
+    logger.info("=" * 50)
+    logger.info("Pipeline completed successfully")
+    logger.info("=" * 50)
 
 def run_initial_load(only_table=None):
     run_pipeline(only_table, initial_only=True)
