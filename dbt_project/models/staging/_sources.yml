@@ -1,0 +1,83 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: "SQL Server data loaded into PostgreSQL by ingestion/extract_load.py."
+
+    tables:
+
+      # ========================================================
+      # PRODUCT CATALOG AND BILL OF MATERIALS
+      # ========================================================
+
+      - name: ustawienia
+        description: "Labor rate, maximum discount and order planning settings."
+
+      - name: kategorie
+        description: "Product categories and their active status."
+
+      - name: produkty
+        description: "Current catalog prices, assembly hours and product status."
+
+      - name: typy_czesci
+        description: "Part types and processing hours per unit."
+
+      - name: czesci
+        description: "Individual parts and their current unit costs."
+
+      - name: sklad_produktu
+        description: "Quantity of each part required to manufacture one product."
+
+
+      # ========================================================
+      # INVENTORY
+      # ========================================================
+
+      - name: magazyn_produktow
+        description: "Physical, reserved, available and minimum stock by product."
+
+
+      # ========================================================
+      # CUSTOMERS AND ADDRESSES
+      # ========================================================
+
+      - name: kraje
+        description: "Country names and ISO codes used in customer addresses."
+
+      - name: klienci
+        description: "Individual and business customers."
+
+      - name: adresy
+        description: "Customer addresses, including the primary address flag."
+
+
+      # ========================================================
+      # SALES AND PAYMENTS
+      # ========================================================
+
+      - name: zamowienia
+        description: "Order headers with dates, discounts, shipping costs and status."
+
+      - name: pozycje_zamowienia
+        description: "One row per order and product, split between stock and production."
+
+      - name: metody_platnosci
+        description: "Payment methods and whether they allow deferred payment."
+
+      - name: platnosci
+        description: "One row per payment attempt, including rejected attempts."
+
+
+      # ========================================================
+      # PRODUCTION PLANNING
+      # ========================================================
+
+      - name: kalendarz_produkcji
+        description: "Available labor hours per calendar day."
+
+      - name: zlecenia_produkcyjne
+        description: "Production orders for customer demand or stock replenishment."
+
+      - name: plan_produkcji
+        description: "Labor hours allocated to each production order by day."
