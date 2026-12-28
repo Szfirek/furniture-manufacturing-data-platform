@@ -1,0 +1,67 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: "Jeden dzień kalendarzowy. Klucz daty ma postać RRRRMMDD."
+    columns:
+      - name: date_key
+        data_tests: [not_null, unique]
+      - name: calendar_date
+        data_tests: [not_null, unique]
+
+  - name: dim_customers
+    description: "Jeden klient z aktualnymi atrybutami."
+    columns:
+      - name: customer_id
+        data_tests: [not_null, unique]
+      - name: customer_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["I", "F"]
+      - name: is_b2b_customer
+        data_tests: [not_null]
+
+  - name: dim_products
+    description: "Jedna wersja SCD2 produktu lub rekord techniczny __UNKNOWN__."
+    columns:
+      - name: product_key
+        data_tests: [not_null, unique]
+      - name: product_id
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_unknown"
+          - unique:
+              config:
+                where: "is_current and not is_unknown"
+      - name: is_current
+        data_tests: [not_null]
+      - name: is_unknown
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_unknown"
+      - name: catalog_price
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_unknown"
+      - name: assembly_hours
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_unknown"
+
+  - name: dim_payment_methods
+    description: "Jeden sposób płatności wraz z informacją o odroczeniu."
+    columns:
+      - name: payment_method_id
+        data_tests: [not_null, unique]
+      - name: payment_method_name
+        data_tests: [not_null]
+      - name: is_deferred_payment
+        data_tests: [not_null]

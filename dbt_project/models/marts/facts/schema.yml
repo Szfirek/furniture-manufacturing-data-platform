@@ -1,0 +1,270 @@
+version: 2
+
+models:
+  - name: fct_order_items
+    description: "Jedna pozycja zamówienia. Klucz łączy identyfikator zamówienia i produktu."
+    columns:
+      - name: order_item_key
+        data_tests: [not_null, unique]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: product_id
+        data_tests: [not_null]
+      - name: product_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_key
+      - name: product_version_matches
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: order_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: required_date_key
+        data_tests:
+          - not_null:
+              config:
+                where: "required_date is not null"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: planned_date_key
+        data_tests:
+          - not_null:
+              config:
+                where: "planned_date is not null"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: shipped_date_key
+        data_tests:
+          - not_null:
+              config:
+                where: "shipped_date is not null"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: order_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["NOWE", "OPLACONE", "W_PRODUKCJI", "GOTOWE_DO_WYSYLKI", "WYSLANE", "ANULOWANE"]
+      - name: quantity
+        data_tests: [not_null]
+      - name: quantity_from_stock
+        data_tests: [not_null]
+      - name: quantity_to_produce
+        data_tests: [not_null]
+      - name: unit_price
+        data_tests: [not_null]
+      - name: gross_amount
+        data_tests: [not_null]
+      - name: amount_after_discount
+        data_tests: [not_null]
+
+  - name: fct_production_orders
+    description: "Jedno zlecenie produkcyjne wraz z zapamiętanym kosztem i datami."
+    columns:
+      - name: production_order_id
+        data_tests: [not_null, unique]
+      - name: is_make_to_stock
+        data_tests: [not_null]
+      - name: order_id
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_make_to_stock"
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: customer_id
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_make_to_stock"
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: product_id
+        data_tests: [not_null]
+      - name: product_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_key
+      - name: product_version_matches
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+      - name: created_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: planned_start_date_key
+        data_tests:
+          - not_null:
+              config:
+                where: "planned_start_date is not null"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: planned_end_date_key
+        data_tests:
+          - not_null:
+              config:
+                where: "planned_end_date is not null"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: completion_date_key
+        data_tests:
+          - not_null:
+              config:
+                where: "completion_date is not null"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: production_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["ZAPLANOWANE", "W_TOKU", "ZAKONCZONE", "ANULOWANE"]
+      - name: quantity
+        data_tests: [not_null]
+      - name: unit_cost
+        data_tests: [not_null]
+      - name: required_labor_hours
+        data_tests: [not_null]
+      - name: production_order_cost
+        data_tests: [not_null]
+
+  - name: fct_daily_capacity
+    description: "Jeden dzień kalendarza produkcji, także bez dostępnych roboczogodzin."
+    columns:
+      - name: production_date_key
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: production_date
+        data_tests: [not_null, unique]
+      - name: available_labor_hours
+        data_tests: [not_null]
+      - name: order_labor_hours
+        data_tests: [not_null]
+      - name: stock_labor_hours
+        data_tests: [not_null]
+      - name: allocated_labor_hours
+        data_tests: [not_null]
+      - name: capacity_utilization_pct
+        data_tests:
+          - not_null:
+              config:
+                where: "available_labor_hours > 0"
+
+  - name: fct_payments
+    description: "Jedna próba płatności. Jedno zamówienie może mieć wiele prób."
+    columns:
+      - name: payment_id
+        data_tests: [not_null, unique]
+      - name: transaction_id
+        data_tests: [not_null, unique]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: payment_method_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_payment_methods')
+                field: payment_method_id
+      - name: created_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: posted_date_key
+        data_tests:
+          - not_null:
+              config:
+                where: "posted_at is not null"
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: payment_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["OCZEKUJACA", "ZAKSIEGOWANA", "ODRZUCONA", "ZWROCONA"]
+      - name: order_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["NOWE", "OPLACONE", "W_PRODUKCJI", "GOTOWE_DO_WYSYLKI", "WYSLANE", "ANULOWANE"]
+      - name: amount
+        data_tests: [not_null]
+      - name: posted_amount
+        data_tests: [not_null]
+      - name: refunded_amount
+        data_tests: [not_null]

@@ -1,0 +1,102 @@
+version: 2
+
+models:
+  - name: int_product_bom_costs
+    description: "Jeden okres kosztowy produktu od chwili valid_from."
+    data_tests:
+      - unique:
+          name: unique_int_product_bom_costs_product_id_valid_from
+          arguments:
+            column_name: "(cast(product_id as text) || ':' || cast(valid_from as text))"
+    columns:
+      - name: product_id
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: product_version_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('snp_products')
+                field: dbt_scd_id
+      - name: is_cost_complete
+        data_tests: [not_null]
+      - name: unit_manufacturing_cost
+        data_tests:
+          - not_null:
+              config:
+                where: "is_cost_complete"
+
+  - name: int_order_payments
+    description: "Rozliczenie jednego zamówienia z uwzględnieniem wszystkich prób płatności."
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: customer_id
+        data_tests: [not_null]
+      - name: order_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["NOWE", "OPLACONE", "W_PRODUKCJI", "GOTOWE_DO_WYSYLKI", "WYSLANE", "ANULOWANE"]
+      - name: posted_amount
+        data_tests: [not_null]
+      - name: refunded_amount
+        data_tests: [not_null]
+      - name: order_total
+        data_tests: [not_null]
+
+  - name: int_production_delays
+    description: "Jedno zlecenie z odchyleniem od planu po zakończeniu produkcji."
+    columns:
+      - name: production_order_id
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_production_orders')
+                field: production_order_id
+      - name: product_id
+        data_tests: [not_null]
+      - name: production_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["ZAPLANOWANE", "W_TOKU", "ZAKONCZONE", "ANULOWANE"]
+      - name: is_make_to_stock
+        data_tests: [not_null]
+      - name: delay_days
+        data_tests:
+          - not_null:
+              config:
+                where: "production_status = 'ZAKONCZONE' and planned_end_date is not null and completion_date is not null"
+
+  - name: int_daily_capacity
+    description: "Dzienne obciążenie produkcji obliczone z przydziałów w planie."
+    columns:
+      - name: production_date
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_production_calendar')
+                field: production_date
+      - name: available_labor_hours
+        data_tests: [not_null]
+      - name: allocated_labor_hours
+        data_tests: [not_null]
+      - name: capacity_utilization_pct
+        data_tests:
+          - not_null:
+              config:
+                where: "available_labor_hours > 0"

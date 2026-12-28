@@ -1,0 +1,318 @@
+version: 2
+
+models:
+  - name: stg_settings
+    description: "Ustawienia produkcji i sprzedaży."
+    columns:
+      - name: setting_id
+        data_tests: [not_null, unique]
+      - name: labor_hour_rate
+        data_tests: [not_null]
+
+  - name: stg_categories
+    description: "Jedna kategoria produktów."
+    columns:
+      - name: category_id
+        data_tests: [not_null, unique]
+      - name: category_name
+        data_tests: [not_null]
+
+  - name: stg_products
+    description: "Bieżące dane katalogowe jednego produktu."
+    columns:
+      - name: product_id
+        data_tests: [not_null, unique]
+      - name: category_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_categories')
+                field: category_id
+      - name: catalog_price
+        data_tests: [not_null]
+      - name: assembly_hours
+        data_tests: [not_null]
+      - name: is_active
+        data_tests: [not_null]
+
+  - name: stg_part_types
+    description: "Jeden typ części i jego norma czasu pracy."
+    columns:
+      - name: part_type_id
+        data_tests: [not_null, unique]
+      - name: labor_hours_per_unit
+        data_tests: [not_null]
+
+  - name: stg_parts
+    description: "Jedna część z aktualnym kosztem jednostkowym."
+    columns:
+      - name: part_id
+        data_tests: [not_null, unique]
+      - name: part_type_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_part_types')
+                field: part_type_id
+      - name: unit_cost
+        data_tests: [not_null]
+
+  - name: stg_product_bom
+    description: "Jedna część w recepturze danego produktu."
+    data_tests:
+      - unique:
+          name: unique_stg_product_bom_product_id_part_id
+          arguments:
+            column_name: "(cast(product_id as text) || ':' || cast(part_id as text))"
+    columns:
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: part_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_parts')
+                field: part_id
+      - name: quantity_per_product
+        data_tests: [not_null]
+
+  - name: stg_inventory
+    description: "Stan magazynowy jednego produktu."
+    columns:
+      - name: product_id
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: stock_on_hand
+        data_tests: [not_null]
+      - name: reserved_quantity
+        data_tests: [not_null]
+
+  - name: stg_countries
+    description: "Jeden kraj w słowniku."
+    columns:
+      - name: country_code
+        data_tests: [not_null, unique]
+      - name: country_name
+        data_tests: [not_null]
+
+  - name: stg_customers
+    description: "Jeden klient indywidualny lub firmowy."
+    columns:
+      - name: customer_id
+        data_tests: [not_null, unique]
+      - name: customer_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["I", "F"]
+      - name: registration_date
+        data_tests: [not_null]
+
+  - name: stg_addresses
+    description: "Jeden adres klienta."
+    columns:
+      - name: address_id
+        data_tests: [not_null, unique]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: country_code
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_countries')
+                field: country_code
+
+  - name: stg_orders
+    description: "Nagłówek jednego zamówienia klienta."
+    columns:
+      - name: order_id
+        data_tests: [not_null, unique]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: shipping_address_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_addresses')
+                field: address_id
+      - name: ordered_at
+        data_tests: [not_null]
+      - name: order_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["NOWE", "OPLACONE", "W_PRODUKCJI", "GOTOWE_DO_WYSYLKI", "WYSLANE", "ANULOWANE"]
+      - name: shipped_date
+        data_tests:
+          - not_null:
+              config:
+                where: "order_status = 'WYSLANE'"
+
+  - name: stg_order_items
+    description: "Jedna pozycja produktu w zamówieniu."
+    data_tests:
+      - unique:
+          name: unique_stg_order_items_order_id_product_id
+          arguments:
+            column_name: "(cast(order_id as text) || ':' || cast(product_id as text))"
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: quantity
+        data_tests: [not_null]
+      - name: unit_price
+        data_tests: [not_null]
+      - name: quantity_from_stock
+        data_tests: [not_null]
+      - name: quantity_to_produce
+        data_tests: [not_null]
+
+  - name: stg_payment_methods
+    description: "Jedna metoda płatności."
+    columns:
+      - name: payment_method_id
+        data_tests: [not_null, unique]
+      - name: payment_method_name
+        data_tests: [not_null]
+      - name: is_deferred_payment
+        data_tests: [not_null]
+
+  - name: stg_payments
+    description: "Jedna próba płatności za zamówienie."
+    columns:
+      - name: payment_id
+        data_tests: [not_null, unique]
+      - name: transaction_id
+        data_tests: [not_null, unique]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: payment_method_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_payment_methods')
+                field: payment_method_id
+      - name: amount
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+      - name: payment_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["OCZEKUJACA", "ZAKSIEGOWANA", "ODRZUCONA", "ZWROCONA"]
+      - name: posted_at
+        data_tests:
+          - not_null:
+              config:
+                where: "payment_status in ('ZAKSIEGOWANA', 'ZWROCONA')"
+
+  - name: stg_production_calendar
+    description: "Jeden dzień kalendarza produkcyjnego."
+    columns:
+      - name: production_date
+        data_tests: [not_null, unique]
+      - name: available_labor_hours
+        data_tests: [not_null]
+
+  - name: stg_production_orders
+    description: "Jedno zlecenie produkcyjne dla klienta lub na magazyn."
+    columns:
+      - name: production_order_id
+        data_tests: [not_null, unique]
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: order_id
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_make_to_stock"
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: is_make_to_stock
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+      - name: production_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["ZAPLANOWANE", "W_TOKU", "ZAKONCZONE", "ANULOWANE"]
+
+  - name: stg_production_plan
+    description: "Liczba roboczogodzin przydzielonych do jednego zlecenia w danym dniu."
+    data_tests:
+      - unique:
+          name: unique_stg_production_plan_production_order_id_production_date
+          arguments:
+            column_name: "(cast(production_order_id as text) || ':' || cast(production_date as text))"
+    columns:
+      - name: production_order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_production_orders')
+                field: production_order_id
+      - name: production_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_production_calendar')
+                field: production_date
+      - name: allocated_labor_hours
+        data_tests: [not_null]
