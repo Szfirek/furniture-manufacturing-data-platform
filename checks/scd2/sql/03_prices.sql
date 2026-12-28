@@ -1,4 +1,3 @@
--- The simulated price update happens at the end of 2026-04-01.
 update __LAB__.produkty
 set cena_katalogowa = 649.00,
     _loaded_at = current_timestamp,

@@ -1,4 +1,3 @@
--- Separate test of the second tracked product attribute.
 update __LAB__.produkty
 set czas_montazu_rbh = 0.75,
     _loaded_at = current_timestamp,

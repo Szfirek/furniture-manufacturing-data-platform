@@ -1,4 +1,3 @@
--- An inactive product remains in the source and still has a current version.
 update __LAB__.produkty
 set aktywny = false,
     _loaded_at = current_timestamp,

@@ -1,4 +1,3 @@
--- Synthetic catalog. The extra effective_at is only for the business-time variant.
 create table __LAB__.produkty (
     produkt_id integer primary key,
     nazwa varchar(100) not null,
