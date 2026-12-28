@@ -1,301 +1,230 @@
 version: 2
 
 unit_tests:
+
+  # ============================================================
+  # ORDER PAYMENTS
+  # ============================================================
+
   - name: ut_order_payments
     model: int_order_payments
     description: "Sześć zamówień obejmuje dwie wpłaty, odrzucenie, odroczenie, zwrot, brak płatności, niedopłatę i nadpłatę."
+
     given:
       - input: ref('stg_orders')
         rows:
-          - order_id: 1
-            customer_id: 11
-            order_status: "OPLACONE"
-            is_cancelled: false
-            discount_rate: 0.1
-            shipping_cost: 15
-          - order_id: 2
-            customer_id: 12
-            order_status: "W_PRODUKCJI"
-            is_cancelled: false
-            discount_rate: 0
-            shipping_cost: 0
-          - order_id: 3
-            customer_id: 13
-            order_status: "ANULOWANE"
-            is_cancelled: true
-            discount_rate: 0
-            shipping_cost: 0
-          - order_id: 4
-            customer_id: 14
-            order_status: "NOWE"
-            is_cancelled: false
-            discount_rate: 0.1
-            shipping_cost: 0
-          - order_id: 5
-            customer_id: 15
-            order_status: "OPLACONE"
-            is_cancelled: false
-            discount_rate: 0
-            shipping_cost: 0
-          - order_id: 6
-            customer_id: 16
-            order_status: "NOWE"
-            is_cancelled: false
-            discount_rate: 0
-            shipping_cost: 0
+          - {order_id: 1, customer_id: 11, order_status: OPLACONE,
+             is_cancelled: false, discount_rate: '0.100', shipping_cost: '15.00'}
+
+          - {order_id: 2, customer_id: 12, order_status: W_PRODUKCJI,
+             is_cancelled: false, discount_rate: '0.000', shipping_cost: '0.00'}
+
+          - {order_id: 3, customer_id: 13, order_status: ANULOWANE,
+             is_cancelled: true, discount_rate: '0.000', shipping_cost: '0.00'}
+
+          - {order_id: 4, customer_id: 14, order_status: NOWE,
+             is_cancelled: false, discount_rate: '0.100', shipping_cost: '0.00'}
+
+          - {order_id: 5, customer_id: 15, order_status: OPLACONE,
+             is_cancelled: false, discount_rate: '0.000', shipping_cost: '0.00'}
+
+          - {order_id: 6, customer_id: 16, order_status: NOWE,
+             is_cancelled: false, discount_rate: '0.000', shipping_cost: '0.00'}
+
       - input: ref('stg_order_items')
         rows:
-          - {order_id: 1, product_id: 21, quantity: 2, unit_price: 100}
-          - {order_id: 1, product_id: 22, quantity: 1, unit_price: 50}
-          - {order_id: 2, product_id: 21, quantity: 1, unit_price: 600}
-          - {order_id: 3, product_id: 23, quantity: 1, unit_price: 120}
-          - {order_id: 4, product_id: 24, quantity: 1, unit_price: 10.05}
-          - {order_id: 4, product_id: 25, quantity: 1, unit_price: 20.05}
-          - {order_id: 5, product_id: 21, quantity: 1, unit_price: 100}
-          - {order_id: 6, product_id: 21, quantity: 1, unit_price: 100}
+          - {order_id: 1, product_id: 21, quantity: 2, unit_price: '100.00'}
+          - {order_id: 1, product_id: 22, quantity: 1, unit_price: '50.00'}
+          - {order_id: 2, product_id: 21, quantity: 1, unit_price: '600.00'}
+          - {order_id: 3, product_id: 23, quantity: 1, unit_price: '120.00'}
+          - {order_id: 4, product_id: 24, quantity: 1, unit_price: '10.05'}
+          - {order_id: 4, product_id: 25, quantity: 1, unit_price: '20.05'}
+          - {order_id: 5, product_id: 21, quantity: 1, unit_price: '100.00'}
+          - {order_id: 6, product_id: 21, quantity: 1, unit_price: '100.00'}
+
       - input: ref('stg_payments')
         rows:
-          - order_id: 1
-            payment_method_id: 1
-            amount: 240
-            payment_status: "ODRZUCONA"
-            is_posted: false
-            is_rejected: true
-          - order_id: 1
-            payment_method_id: 1
-            amount: 100
-            payment_status: "ZAKSIEGOWANA"
-            is_posted: true
-            is_rejected: false
-          - order_id: 1
-            payment_method_id: 1
-            amount: 140
-            payment_status: "ZAKSIEGOWANA"
-            is_posted: true
-            is_rejected: false
-          - order_id: 2
-            payment_method_id: 2
-            amount: 600
-            payment_status: "OCZEKUJACA"
-            is_posted: false
-            is_rejected: false
-          - order_id: 3
-            payment_method_id: 2
-            amount: 120
-            payment_status: "ZWROCONA"
-            is_posted: false
-            is_rejected: false
-          - order_id: 5
-            payment_method_id: 1
-            amount: 130
-            payment_status: "ZAKSIEGOWANA"
-            is_posted: true
-            is_rejected: false
-          - order_id: 6
-            payment_method_id: 1
-            amount: 40
-            payment_status: "ZAKSIEGOWANA"
-            is_posted: true
-            is_rejected: false
+          - {order_id: 1, payment_method_id: 1, amount: '240.00',
+             payment_status: ODRZUCONA, is_posted: false, is_rejected: true}
+
+          - {order_id: 1, payment_method_id: 1, amount: '100.00',
+             payment_status: ZAKSIEGOWANA, is_posted: true, is_rejected: false}
+
+          - {order_id: 1, payment_method_id: 1, amount: '140.00',
+             payment_status: ZAKSIEGOWANA, is_posted: true, is_rejected: false}
+
+          - {order_id: 2, payment_method_id: 2, amount: '600.00',
+             payment_status: OCZEKUJACA, is_posted: false, is_rejected: false}
+
+          - {order_id: 3, payment_method_id: 2, amount: '120.00',
+             payment_status: ZWROCONA, is_posted: false, is_rejected: false}
+
+          - {order_id: 5, payment_method_id: 1, amount: '130.00',
+             payment_status: ZAKSIEGOWANA, is_posted: true, is_rejected: false}
+
+          - {order_id: 6, payment_method_id: 1, amount: '40.00',
+             payment_status: ZAKSIEGOWANA, is_posted: true, is_rejected: false}
+
       - input: ref('stg_payment_methods')
         rows:
-          - {payment_method_id: 1, payment_method_name: "Karta", is_deferred_payment: false}
-          - {payment_method_id: 2, payment_method_name: "Faktura 14 dni", is_deferred_payment: true}
+          - {payment_method_id: 1, payment_method_name: Karta, is_deferred_payment: false}
+          - {payment_method_id: 2, payment_method_name: 'Faktura 14 dni', is_deferred_payment: true}
+
     expect:
       rows:
-        - order_id: 1
-          item_line_count: 2
-          payment_attempt_count: 3
-          rejected_payment_count: 1
-          order_total: 240
-          posted_amount: 240
-          refunded_amount: 0
-          remaining_amount: 0
-          outstanding_amount: 0
-          has_deferred_payment: false
-          is_fully_paid: true
-        - order_id: 2
-          item_line_count: 1
-          payment_attempt_count: 1
-          rejected_payment_count: 0
-          order_total: 600
-          posted_amount: 0
-          refunded_amount: 0
-          remaining_amount: 600
-          outstanding_amount: 600
-          has_deferred_payment: true
-          is_fully_paid: false
-        - order_id: 3
-          item_line_count: 1
-          payment_attempt_count: 1
-          rejected_payment_count: 0
-          order_total: 120
-          posted_amount: 0
-          refunded_amount: 120
-          remaining_amount: 120
-          outstanding_amount: 0
-          has_deferred_payment: false
-          is_fully_paid: null
-        - order_id: 4
-          item_line_count: 2
-          payment_attempt_count: 0
-          rejected_payment_count: 0
-          order_total: 27.09
-          posted_amount: 0
-          refunded_amount: 0
-          remaining_amount: 27.09
-          outstanding_amount: 27.09
-          has_deferred_payment: false
-          is_fully_paid: false
-        - order_id: 5
-          item_line_count: 1
-          payment_attempt_count: 1
-          rejected_payment_count: 0
-          order_total: 100
-          posted_amount: 130
-          refunded_amount: 0
-          remaining_amount: -30
-          outstanding_amount: 0
-          has_deferred_payment: false
-          is_fully_paid: true
-        - order_id: 6
-          item_line_count: 1
-          payment_attempt_count: 1
-          rejected_payment_count: 0
-          order_total: 100
-          posted_amount: 40
-          refunded_amount: 0
-          remaining_amount: 60
-          outstanding_amount: 60
-          has_deferred_payment: false
-          is_fully_paid: false
+        - {order_id: 1, item_line_count: 2, payment_attempt_count: 3,
+           rejected_payment_count: 1, order_total: '240.00',
+           posted_amount: '240.00', refunded_amount: 0,
+           remaining_amount: '0.00', outstanding_amount: 0,
+           has_deferred_payment: false, is_fully_paid: true}
+
+        - {order_id: 2, item_line_count: 1, payment_attempt_count: 1,
+           rejected_payment_count: 0, order_total: '600.00',
+           posted_amount: 0, refunded_amount: 0,
+           remaining_amount: '600.00', outstanding_amount: '600.00',
+           has_deferred_payment: true, is_fully_paid: false}
+
+        - {order_id: 3, item_line_count: 1, payment_attempt_count: 1,
+           rejected_payment_count: 0, order_total: '120.00',
+           posted_amount: 0, refunded_amount: '120.00',
+           remaining_amount: '120.00', outstanding_amount: 0,
+           has_deferred_payment: false, is_fully_paid: null}
+
+        - {order_id: 4, item_line_count: 2, payment_attempt_count: 0,
+           rejected_payment_count: 0, order_total: '27.09',
+           posted_amount: 0, refunded_amount: 0,
+           remaining_amount: '27.09', outstanding_amount: '27.09',
+           has_deferred_payment: false, is_fully_paid: false}
+
+        - {order_id: 5, item_line_count: 1, payment_attempt_count: 1,
+           rejected_payment_count: 0, order_total: '100.00',
+           posted_amount: '130.00', refunded_amount: 0,
+           remaining_amount: '-30.00', outstanding_amount: 0,
+           has_deferred_payment: false, is_fully_paid: true}
+
+        - {order_id: 6, item_line_count: 1, payment_attempt_count: 1,
+           rejected_payment_count: 0, order_total: '100.00',
+           posted_amount: '40.00', refunded_amount: 0,
+           remaining_amount: '60.00', outstanding_amount: '60.00',
+           has_deferred_payment: false, is_fully_paid: false}
+
+
+  # ============================================================
+  # PRODUCTION DELAYS
+  # ============================================================
 
   - name: ut_production_delays
     model: int_production_delays
     description: "Odchylenie i opóźnienie obejmują zakończenie przed terminem, po terminie, brak planu i zlecenia na magazyn."
+
     given:
       - input: ref('stg_production_orders')
         rows:
-          - production_order_id: 101
-            order_id: 1
-            product_id: 21
-            production_status: "ZAKONCZONE"
-            planned_end_date: "2026-03-10"
-            completion_date: "2026-03-12"
-            is_make_to_stock: false
-          - production_order_id: 102
-            order_id: 1
-            product_id: 22
-            production_status: "ZAKONCZONE"
-            planned_end_date: "2026-03-10"
-            completion_date: "2026-03-09"
-            is_make_to_stock: false
-          - production_order_id: 103
-            order_id: 2
-            product_id: 21
-            production_status: "W_TOKU"
-            planned_end_date: "2026-03-13"
-            completion_date: null
-            is_make_to_stock: false
-          - production_order_id: 104
-            order_id: null
-            product_id: 24
-            production_status: "ZAKONCZONE"
-            planned_end_date: "2026-03-09"
-            completion_date: "2026-03-09"
-            is_make_to_stock: true
-          - production_order_id: 105
-            order_id: null
-            product_id: 25
-            production_status: "ZAKONCZONE"
-            planned_end_date: "2026-03-10"
-            completion_date: "2026-03-11"
-            is_make_to_stock: true
-          - production_order_id: 106
-            order_id: 3
-            product_id: 23
-            production_status: "ANULOWANE"
-            planned_end_date: "2026-03-12"
-            completion_date: null
-            is_make_to_stock: false
-          - production_order_id: 107
-            order_id: 5
-            product_id: 21
-            production_status: "ZAKONCZONE"
-            planned_end_date: null
-            completion_date: "2026-03-12"
-            is_make_to_stock: false
+          - {production_order_id: 101, order_id: 1, product_id: 21,
+             production_status: ZAKONCZONE, planned_end_date: '2026-03-10',
+             completion_date: '2026-03-12', is_make_to_stock: false}
+
+          - {production_order_id: 102, order_id: 1, product_id: 22,
+             production_status: ZAKONCZONE, planned_end_date: '2026-03-10',
+             completion_date: '2026-03-09', is_make_to_stock: false}
+
+          - {production_order_id: 103, order_id: 2, product_id: 21,
+             production_status: W_TOKU, planned_end_date: '2026-03-13',
+             completion_date: null, is_make_to_stock: false}
+
+          - {production_order_id: 104, order_id: null, product_id: 24,
+             production_status: ZAKONCZONE, planned_end_date: '2026-03-09',
+             completion_date: '2026-03-09', is_make_to_stock: true}
+
+          - {production_order_id: 105, order_id: null, product_id: 25,
+             production_status: ZAKONCZONE, planned_end_date: '2026-03-10',
+             completion_date: '2026-03-11', is_make_to_stock: true}
+
+          - {production_order_id: 106, order_id: 3, product_id: 23,
+             production_status: ANULOWANE, planned_end_date: '2026-03-12',
+             completion_date: null, is_make_to_stock: false}
+
+          - {production_order_id: 107, order_id: 5, product_id: 21,
+             production_status: ZAKONCZONE, planned_end_date: null,
+             completion_date: '2026-03-12', is_make_to_stock: false}
+
     expect:
       rows:
-        - production_order_id: 101
-          completion_variance_days: 2
-          delay_days: 2
-          is_delayed: true
-          order_evaluated_job_count: 2
-          order_delayed_job_count: 1
-          order_max_delay_days: 2
-        - production_order_id: 102
-          completion_variance_days: -1
-          delay_days: 0
-          is_delayed: false
-          order_evaluated_job_count: 2
-          order_delayed_job_count: 1
-          order_max_delay_days: 2
-        - production_order_id: 103
-          completion_variance_days: null
-          delay_days: null
-          is_delayed: null
-          order_evaluated_job_count: 0
-          order_delayed_job_count: 0
-          order_max_delay_days: null
-        - production_order_id: 104
-          completion_variance_days: 0
-          delay_days: 0
-          is_delayed: false
-          order_evaluated_job_count: null
-          order_delayed_job_count: null
-          order_max_delay_days: null
-        - production_order_id: 105
-          completion_variance_days: 1
-          delay_days: 1
-          is_delayed: true
-          order_evaluated_job_count: null
-          order_delayed_job_count: null
-          order_max_delay_days: null
-        - production_order_id: 106
-          completion_variance_days: null
-          delay_days: null
-          is_delayed: null
-          order_evaluated_job_count: 0
-          order_delayed_job_count: 0
-          order_max_delay_days: null
-        - production_order_id: 107
-          completion_variance_days: null
-          delay_days: null
-          is_delayed: null
-          order_evaluated_job_count: 0
-          order_delayed_job_count: 0
-          order_max_delay_days: null
+        - {production_order_id: 101, completion_variance_days: 2,
+           delay_days: 2, is_delayed: true, order_evaluated_job_count: 2,
+           order_delayed_job_count: 1, order_max_delay_days: 2}
+
+        - {production_order_id: 102, completion_variance_days: -1,
+           delay_days: 0, is_delayed: false, order_evaluated_job_count: 2,
+           order_delayed_job_count: 1, order_max_delay_days: 2}
+
+        - {production_order_id: 103, completion_variance_days: null,
+           delay_days: null, is_delayed: null, order_evaluated_job_count: 0,
+           order_delayed_job_count: 0, order_max_delay_days: null}
+
+        - {production_order_id: 104, completion_variance_days: 0,
+           delay_days: 0, is_delayed: false, order_evaluated_job_count: null,
+           order_delayed_job_count: null, order_max_delay_days: null}
+
+        - {production_order_id: 105, completion_variance_days: 1,
+           delay_days: 1, is_delayed: true, order_evaluated_job_count: null,
+           order_delayed_job_count: null, order_max_delay_days: null}
+
+        - {production_order_id: 106, completion_variance_days: null,
+           delay_days: null, is_delayed: null, order_evaluated_job_count: 0,
+           order_delayed_job_count: 0, order_max_delay_days: null}
+
+        - {production_order_id: 107, completion_variance_days: null,
+           delay_days: null, is_delayed: null, order_evaluated_job_count: 0,
+           order_delayed_job_count: 0, order_max_delay_days: null}
+
+
+  # ============================================================
+  # DAILY CAPACITY
+  # ============================================================
 
   - name: ut_daily_capacity
     model: int_daily_capacity
     description: "Plan rozdziela godziny klienta i magazynu, zachowuje dni bez zleceń i sygnalizuje przeciążenie oraz przydział bez zlecenia."
+
     given:
       - input: ref('stg_production_calendar')
         rows:
-          - {production_date: "2026-03-09", available_labor_hours: 48, has_capacity: true, notes: null}
-          - {production_date: "2026-03-10", available_labor_hours: 48, has_capacity: true, notes: null}
-          - {production_date: "2026-03-11", available_labor_hours: 48, has_capacity: true, notes: null}
-          - {production_date: "2026-03-14", available_labor_hours: 0, has_capacity: false, notes: "weekend"}
-          - {production_date: "2026-03-16", available_labor_hours: 8, has_capacity: true, notes: "overload"}
-          - {production_date: "2026-03-17", available_labor_hours: 24, has_capacity: true, notes: "missing job"}
+          - {production_date: '2026-03-09', available_labor_hours: '48.000',
+             has_capacity: true, notes: null}
+
+          - {production_date: '2026-03-10', available_labor_hours: '48.000',
+             has_capacity: true, notes: null}
+
+          - {production_date: '2026-03-11', available_labor_hours: '48.000',
+             has_capacity: true, notes: null}
+
+          - {production_date: '2026-03-14', available_labor_hours: '0.000',
+             has_capacity: false, notes: weekend}
+
+          - {production_date: '2026-03-16', available_labor_hours: '8.000',
+             has_capacity: true, notes: overload}
+
+          - {production_date: '2026-03-17', available_labor_hours: '24.000',
+             has_capacity: true, notes: 'missing job'}
+
       - input: ref('stg_production_plan')
         rows:
-          - {production_order_id: 101, production_date: "2026-03-09", allocated_labor_hours: 20}
-          - {production_order_id: 104, production_date: "2026-03-09", allocated_labor_hours: 16}
-          - {production_order_id: 101, production_date: "2026-03-10", allocated_labor_hours: 12}
-          - {production_order_id: 103, production_date: "2026-03-16", allocated_labor_hours: 10}
-          - {production_order_id: 999, production_date: "2026-03-17", allocated_labor_hours: 3}
+          - {production_order_id: 101, production_date: '2026-03-09',
+             allocated_labor_hours: '20.000'}
+
+          - {production_order_id: 104, production_date: '2026-03-09',
+             allocated_labor_hours: '16.000'}
+
+          - {production_order_id: 101, production_date: '2026-03-10',
+             allocated_labor_hours: '12.000'}
+
+          - {production_order_id: 103, production_date: '2026-03-16',
+             allocated_labor_hours: '10.000'}
+
+          - {production_order_id: 999, production_date: '2026-03-17',
+             allocated_labor_hours: '3.000'}
+
       - input: ref('stg_production_orders')
         rows:
           - {production_order_id: 101, is_make_to_stock: false}
@@ -305,176 +234,146 @@ unit_tests:
           - {production_order_id: 105, is_make_to_stock: true}
           - {production_order_id: 106, is_make_to_stock: false}
           - {production_order_id: 107, is_make_to_stock: false}
+
     expect:
       rows:
-        - production_date: "2026-03-09"
-          order_labor_hours: 20
-          stock_labor_hours: 16
-          unmatched_labor_hours: 0
-          allocated_labor_hours: 36
-          free_labor_hours: 12
-          capacity_utilization_pct: 75
-          is_over_capacity: false
-        - production_date: "2026-03-10"
-          order_labor_hours: 12
-          stock_labor_hours: 0
-          unmatched_labor_hours: 0
-          allocated_labor_hours: 12
-          free_labor_hours: 36
-          capacity_utilization_pct: 25
-          is_over_capacity: false
-        - production_date: "2026-03-11"
-          order_labor_hours: 0
-          stock_labor_hours: 0
-          unmatched_labor_hours: 0
-          allocated_labor_hours: 0
-          free_labor_hours: 48
-          capacity_utilization_pct: 0
-          is_over_capacity: false
-        - production_date: "2026-03-14"
-          order_labor_hours: 0
-          stock_labor_hours: 0
-          unmatched_labor_hours: 0
-          allocated_labor_hours: 0
-          free_labor_hours: 0
-          capacity_utilization_pct: null
-          is_over_capacity: false
-        - production_date: "2026-03-16"
-          order_labor_hours: 10
-          stock_labor_hours: 0
-          unmatched_labor_hours: 0
-          allocated_labor_hours: 10
-          free_labor_hours: -2
-          capacity_utilization_pct: 125
-          is_over_capacity: true
-        - production_date: "2026-03-17"
-          order_labor_hours: 0
-          stock_labor_hours: 0
-          unmatched_labor_hours: 3
-          allocated_labor_hours: 3
-          free_labor_hours: 21
-          capacity_utilization_pct: 12.5
-          is_over_capacity: false
+        - {production_date: '2026-03-09',
+           order_labor_hours: '20.000', stock_labor_hours: '16.000',
+           unmatched_labor_hours: 0, allocated_labor_hours: '36.000',
+           free_labor_hours: '12.000', capacity_utilization_pct: '75.0',
+           is_over_capacity: false}
+
+        - {production_date: '2026-03-10',
+           order_labor_hours: '12.000', stock_labor_hours: 0,
+           unmatched_labor_hours: 0, allocated_labor_hours: '12.000',
+           free_labor_hours: '36.000', capacity_utilization_pct: '25.0',
+           is_over_capacity: false}
+
+        - {production_date: '2026-03-11',
+           order_labor_hours: 0, stock_labor_hours: 0,
+           unmatched_labor_hours: 0, allocated_labor_hours: 0,
+           free_labor_hours: '48.000', capacity_utilization_pct: '0.0',
+           is_over_capacity: false}
+
+        - {production_date: '2026-03-14',
+           order_labor_hours: 0, stock_labor_hours: 0,
+           unmatched_labor_hours: 0, allocated_labor_hours: 0,
+           free_labor_hours: '0.000', capacity_utilization_pct: null,
+           is_over_capacity: false}
+
+        - {production_date: '2026-03-16',
+           order_labor_hours: '10.000', stock_labor_hours: 0,
+           unmatched_labor_hours: 0, allocated_labor_hours: '10.000',
+           free_labor_hours: '-2.000', capacity_utilization_pct: '125.0',
+           is_over_capacity: true}
+
+        - {production_date: '2026-03-17',
+           order_labor_hours: 0, stock_labor_hours: 0,
+           unmatched_labor_hours: '3.000', allocated_labor_hours: '3.000',
+           free_labor_hours: '21.000', capacity_utilization_pct: '12.5',
+           is_over_capacity: false}
+
+
+  # ============================================================
+  # PRODUCT BOM COSTS
+  # ============================================================
 
   - name: ut_bom_cost_periods
     model: int_product_bom_costs
     description: "Zmiana ceny części dzieli okres kosztowy. Sprawdzamy też zmianę montażu, brak historii części i pustą recepturę."
+
     given:
       - input: ref('snp_products')
         rows:
-          - produkt_id: 42
-            dbt_scd_id: "p1"
-            cena_katalogowa: 599
-            czas_montazu_rbh: 0.5
-            aktywny: true
-            dbt_valid_from: "2025-03-01 00:00:00"
-            dbt_valid_to: "2025-03-15 00:00:00"
-          - produkt_id: 42
-            dbt_scd_id: "p2"
-            cena_katalogowa: 649
-            czas_montazu_rbh: 0.75
-            aktywny: true
-            dbt_valid_from: "2025-03-15 00:00:00"
-            dbt_valid_to: null
-          - produkt_id: 77
-            dbt_scd_id: "p3"
-            cena_katalogowa: 99
-            czas_montazu_rbh: 1
-            aktywny: true
-            dbt_valid_from: "2025-03-01 00:00:00"
-            dbt_valid_to: null
+          - {produkt_id: 42, dbt_scd_id: p1,
+             cena_katalogowa: '599.00', czas_montazu_rbh: '0.50',
+             aktywny: true, dbt_valid_from: '2025-03-01 00:00:00',
+             dbt_valid_to: '2025-03-15 00:00:00'}
+
+          - {produkt_id: 42, dbt_scd_id: p2,
+             cena_katalogowa: '649.00', czas_montazu_rbh: '0.75',
+             aktywny: true, dbt_valid_from: '2025-03-15 00:00:00',
+             dbt_valid_to: null}
+
+          - {produkt_id: 77, dbt_scd_id: p3,
+             cena_katalogowa: '99.00', czas_montazu_rbh: '1.00',
+             aktywny: true, dbt_valid_from: '2025-03-01 00:00:00',
+             dbt_valid_to: null}
+
       - input: ref('snp_parts')
         rows:
-          - czesc_id: 11
-            typ_czesci_id: 1
-            koszt_jednostkowy: 50
-            dbt_valid_from: "2025-03-01 00:00:00"
-            dbt_valid_to: "2025-03-10 00:00:00"
-          - czesc_id: 11
-            typ_czesci_id: 1
-            koszt_jednostkowy: 60
-            dbt_valid_from: "2025-03-10 00:00:00"
-            dbt_valid_to: null
-          - czesc_id: 12
-            typ_czesci_id: 2
-            koszt_jednostkowy: 80
-            dbt_valid_from: "2025-03-02 00:00:00"
-            dbt_valid_to: null
+          - {czesc_id: 11, typ_czesci_id: 1,
+             koszt_jednostkowy: '50.00',
+             dbt_valid_from: '2025-03-01 00:00:00',
+             dbt_valid_to: '2025-03-10 00:00:00'}
+
+          - {czesc_id: 11, typ_czesci_id: 1,
+             koszt_jednostkowy: '60.00',
+             dbt_valid_from: '2025-03-10 00:00:00',
+             dbt_valid_to: null}
+
+          - {czesc_id: 12, typ_czesci_id: 2,
+             koszt_jednostkowy: '80.00',
+             dbt_valid_from: '2025-03-02 00:00:00',
+             dbt_valid_to: null}
+
       - input: ref('stg_product_bom')
         rows:
           - {product_id: 42, part_id: 11, quantity_per_product: 2}
           - {product_id: 42, part_id: 12, quantity_per_product: 1}
+
       - input: ref('stg_part_types')
         rows:
-          - {part_type_id: 1, labor_hours_per_unit: 0.1}
-          - {part_type_id: 2, labor_hours_per_unit: 0.3}
+          - {part_type_id: 1, labor_hours_per_unit: '0.100'}
+          - {part_type_id: 2, labor_hours_per_unit: '0.300'}
+
       - input: ref('stg_settings')
         rows:
-          - {setting_id: 1, labor_hour_rate: 60}
+          - {setting_id: 1, labor_hour_rate: '60.00'}
+
     expect:
       rows:
-        - product_id: 42
-          product_version_id: "p1"
-          valid_from: "2025-03-01 00:00:00"
-          valid_to: "2025-03-02 00:00:00"
-          is_cost_complete: false
-          part_count: 2
-          covered_part_count: 1
-          material_cost: null
-          processing_hours: null
-          labor_hours_per_unit: null
-          labor_cost: null
-          unit_manufacturing_cost: null
-          catalog_margin: null
-        - product_id: 42
-          product_version_id: "p1"
-          valid_from: "2025-03-02 00:00:00"
-          valid_to: "2025-03-10 00:00:00"
-          is_cost_complete: true
-          part_count: 2
-          covered_part_count: 2
-          material_cost: 180
-          processing_hours: 0.5
-          labor_hours_per_unit: 1
-          labor_cost: 60
-          unit_manufacturing_cost: 240
-          catalog_margin: 359
-        - product_id: 42
-          product_version_id: "p1"
-          valid_from: "2025-03-10 00:00:00"
-          valid_to: "2025-03-15 00:00:00"
-          is_cost_complete: true
-          part_count: 2
-          covered_part_count: 2
-          material_cost: 200
-          processing_hours: 0.5
-          labor_hours_per_unit: 1
-          labor_cost: 60
-          unit_manufacturing_cost: 260
-          catalog_margin: 339
-        - product_id: 42
-          product_version_id: "p2"
-          valid_from: "2025-03-15 00:00:00"
-          valid_to: null
-          is_cost_complete: true
-          part_count: 2
-          covered_part_count: 2
-          material_cost: 200
-          processing_hours: 0.5
-          labor_hours_per_unit: 1.25
-          labor_cost: 75
-          unit_manufacturing_cost: 275
-          catalog_margin: 374
-        - product_id: 77
-          product_version_id: "p3"
-          valid_from: "2025-03-01 00:00:00"
-          valid_to: null
-          is_cost_complete: false
-          part_count: 0
-          covered_part_count: 0
-          material_cost: null
-          processing_hours: null
-          labor_hours_per_unit: null
-          labor_cost: null
-          unit_manufacturing_cost: null
-          catalog_margin: null
+        - {product_id: 42, product_version_id: p1,
+           valid_from: '2025-03-01 00:00:00',
+           valid_to: '2025-03-02 00:00:00',
+           is_cost_complete: false, part_count: 2,
+           covered_part_count: 1, material_cost: null,
+           processing_hours: null, labor_hours_per_unit: null,
+           labor_cost: null, unit_manufacturing_cost: null,
+           catalog_margin: null}
+
+        - {product_id: 42, product_version_id: p1,
+           valid_from: '2025-03-02 00:00:00',
+           valid_to: '2025-03-10 00:00:00',
+           is_cost_complete: true, part_count: 2,
+           covered_part_count: 2, material_cost: '180.00',
+           processing_hours: '0.500', labor_hours_per_unit: '1.000',
+           labor_cost: '60.00', unit_manufacturing_cost: '240.00',
+           catalog_margin: '359.00'}
+
+        - {product_id: 42, product_version_id: p1,
+           valid_from: '2025-03-10 00:00:00',
+           valid_to: '2025-03-15 00:00:00',
+           is_cost_complete: true, part_count: 2,
+           covered_part_count: 2, material_cost: '200.00',
+           processing_hours: '0.500', labor_hours_per_unit: '1.000',
+           labor_cost: '60.00', unit_manufacturing_cost: '260.00',
+           catalog_margin: '339.00'}
+
+        - {product_id: 42, product_version_id: p2,
+           valid_from: '2025-03-15 00:00:00',
+           valid_to: null,
+           is_cost_complete: true, part_count: 2,
+           covered_part_count: 2, material_cost: '200.00',
+           processing_hours: '0.500', labor_hours_per_unit: '1.250',
+           labor_cost: '75.00', unit_manufacturing_cost: '275.00',
+           catalog_margin: '374.00'}
+
+        - {product_id: 77, product_version_id: p3,
+           valid_from: '2025-03-01 00:00:00',
+           valid_to: null,
+           is_cost_complete: false, part_count: 0,
+           covered_part_count: 0, material_cost: null,
+           processing_hours: null, labor_hours_per_unit: null,
+           labor_cost: null, unit_manufacturing_cost: null,
+           catalog_margin: null}
