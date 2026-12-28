@@ -1,0 +1,185 @@
+version: 2
+
+unit_tests:
+  - name: ut_primary_address
+    model: dim_customers
+    description: "Jednoznaczny adres główny trafia do wymiaru. Klient bez adresu lub z dwoma adresami głównymi pozostaje w jednym wierszu."
+    given:
+      - input: ref('stg_customers')
+        rows:
+          - customer_id: 1
+            customer_type: "I"
+            first_name: "Anna"
+            last_name: "Testowa"
+            company_name: null
+            is_b2b_customer: false
+            registration_date: "2024-02-29"
+          - customer_id: 2
+            customer_type: "F"
+            first_name: null
+            last_name: null
+            company_name: "Biura Testowe"
+            is_b2b_customer: true
+            registration_date: "2025-01-01"
+          - customer_id: 3
+            customer_type: "I"
+            first_name: "Jan"
+            last_name: "Przyklad"
+            company_name: null
+            is_b2b_customer: false
+            registration_date: "2025-02-01"
+      - input: ref('stg_addresses')
+        rows:
+          - {address_id: 11, customer_id: 1, is_primary_address: false, city: "Berlin", country_code: "DE"}
+          - {address_id: 12, customer_id: 1, is_primary_address: true, city: "Kraków", country_code: "PL"}
+          - {address_id: 31, customer_id: 3, is_primary_address: true, city: "Opole", country_code: "PL"}
+          - {address_id: 32, customer_id: 3, is_primary_address: true, city: "Poznań", country_code: "PL"}
+      - input: ref('stg_countries')
+        rows:
+          - {country_code: "PL", country_name: "Polska"}
+          - {country_code: "DE", country_name: "Niemcy"}
+    expect:
+      rows:
+        - customer_id: 1
+          customer_name: "Anna Testowa"
+          is_b2b_customer: false
+          primary_address_count: 1
+          primary_address_id: 12
+          primary_city: "Kraków"
+          primary_country_name: "Polska"
+        - customer_id: 2
+          customer_name: "Biura Testowe"
+          is_b2b_customer: true
+          primary_address_count: 0
+          primary_address_id: null
+          primary_city: null
+          primary_country_name: null
+        - customer_id: 3
+          customer_name: "Jan Przyklad"
+          is_b2b_customer: false
+          primary_address_count: 2
+          primary_address_id: null
+          primary_city: null
+          primary_country_name: null
+
+  - name: ut_payment_methods
+    model: dim_payment_methods
+    description: "Wymiar zachowuje kartę i odroczoną metodę płatności niezależnie od liczby prób."
+    given:
+      - input: ref('stg_payment_methods')
+        rows:
+          - {payment_method_id: 1, payment_method_name: "Karta", is_deferred_payment: false}
+          - {payment_method_id: 2, payment_method_name: "Faktura 14 dni", is_deferred_payment: true}
+    expect:
+      rows:
+        - {payment_method_id: 1, payment_method_name: "Karta", is_deferred_payment: false}
+        - {payment_method_id: 2, payment_method_name: "Faktura 14 dni", is_deferred_payment: true}
+
+  - name: ut_product_history
+    model: dim_products
+    description: "Wersja bieżąca może być nieaktywna. Brak kategorii zachowuje produkt, a brak dopasowania ma wspólny rekord techniczny."
+    given:
+      - input: ref('snp_products')
+        rows:
+          - dbt_scd_id: "v1"
+            produkt_id: 42
+            nazwa: "Classic"
+            opis: null
+            kategoria_id: 10
+            cena_katalogowa: 599
+            czas_montazu_rbh: 0.5
+            aktywny: true
+            dbt_valid_from: "2025-03-01 08:00:00"
+            dbt_valid_to: "2025-04-02 12:00:00"
+          - dbt_scd_id: "v2"
+            produkt_id: 42
+            nazwa: "Classic"
+            opis: null
+            kategoria_id: 10
+            cena_katalogowa: 649
+            czas_montazu_rbh: 0.5
+            aktywny: false
+            dbt_valid_from: "2025-04-02 12:00:00"
+            dbt_valid_to: null
+          - dbt_scd_id: "v3"
+            produkt_id: 77
+            nazwa: "Wycofany"
+            opis: null
+            kategoria_id: 99
+            cena_katalogowa: 900
+            czas_montazu_rbh: 0.75
+            aktywny: true
+            dbt_valid_from: "2025-05-01 00:00:00"
+            dbt_valid_to: "2025-06-01 00:00:00"
+      - input: ref('stg_categories')
+        rows:
+          - {category_id: 10, category_name: "Biurka"}
+    expect:
+      rows:
+        - product_key: "__UNKNOWN__"
+          product_id: null
+          category_name: null
+          catalog_price: null
+          is_active: null
+          is_current: false
+          is_unknown: true
+          valid_from: null
+          valid_to: null
+        - product_key: "v1"
+          product_id: 42
+          category_name: "Biurka"
+          catalog_price: "599.00"
+          is_active: true
+          is_current: false
+          is_unknown: false
+          valid_from: "2025-03-01 08:00:00"
+          valid_to: "2025-04-02 12:00:00"
+        - product_key: "v2"
+          product_id: 42
+          category_name: "Biurka"
+          catalog_price: "649.00"
+          is_active: false
+          is_current: true
+          is_unknown: false
+          valid_from: "2025-04-02 12:00:00"
+          valid_to: null
+        - product_key: "v3"
+          product_id: 77
+          category_name: null
+          catalog_price: "900.00"
+          is_active: true
+          is_current: false
+          is_unknown: false
+          valid_from: "2025-05-01 00:00:00"
+          valid_to: "2025-06-01 00:00:00"
+
+  - name: ut_calendar_iso
+    model: dim_date
+    description: "Kalendarz obejmuje pełne lata 2024–2026. Sprawdzamy każdy dzień, kwartał, rok ISO, tydzień i początek okresu."
+    given:
+      - input: ref('stg_customers')
+        rows:
+          - {registration_date: "2024-02-29"}
+          - {registration_date: "2025-01-01"}
+          - {registration_date: "2025-02-01"}
+      - input: ref('stg_orders')
+        rows:
+          - {ordered_at: "2025-03-10 09:00:00", required_date: "2025-03-17", planned_date: null, shipped_date: null}
+      - input: ref('stg_payments')
+        rows:
+          - {created_at: "2025-03-10 10:00:00", posted_at: null}
+      - input: ref('stg_production_orders')
+        rows:
+          - created_at: "2025-03-10 00:00:00"
+            planned_start_date: "2025-03-11"
+            planned_end_date: "2025-03-15"
+            completion_date: null
+      - input: ref('stg_production_plan')
+        rows:
+          - {production_date: "2025-03-12"}
+      - input: ref('stg_production_calendar')
+        rows:
+          - {production_date: "2026-01-02"}
+    expect:
+      format: sql
+      fixture: expected_calendar_2024_2026
