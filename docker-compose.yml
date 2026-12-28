@@ -1,0 +1,190 @@
+name: furniture-airflow
+
+
+# ============================================================
+# COMMON AIRFLOW CONFIGURATION
+# ============================================================
+
+x-airflow-common: &airflow-common
+
+  image: apache/airflow:3.4.1
+
+  environment: &airflow-env
+
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "2"
+
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+
+    AIRFLOW__CORE__FERNET_KEY: "${AF_FERNET_KEY:?Missing AF_FERNET_KEY}"
+
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg://airflow:${AF_DB_PASSWORD:?Missing AF_DB_PASSWORD}@airflow-db:5432/airflow_meta"
+
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-api-server:8080/execution/"
+
+    AIRFLOW__API_AUTH__JWT_SECRET: "${AF_JWT_SECRET:?Missing AF_JWT_SECRET}"
+    AIRFLOW__API_AUTH__JWT_ISSUER: "airflow"
+    AIRFLOW__API__SECRET_KEY: "${AF_API_SECRET:?Missing AF_API_SECRET}"
+
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+
+    AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+
+  volumes:
+    - ./orchestration/dags:/opt/airflow/dags:ro
+    - airflow-logs:/opt/airflow/logs
+
+
+# ============================================================
+# COMMON AIRFLOW SERVICE CONFIGURATION
+# ============================================================
+
+x-airflow-service: &airflow-service
+
+  <<: *airflow-common
+
+  restart: unless-stopped
+
+  depends_on: &airflow-deps
+
+    airflow-db:
+      condition: service_healthy
+
+    airflow-init:
+      condition: service_completed_successfully
+
+
+# ============================================================
+# SERVICES
+# ============================================================
+
+services:
+
+  # ==========================================================
+  # POSTGRESQL - AIRFLOW METADATA DATABASE
+  # ==========================================================
+
+  airflow-db:
+
+    image: postgres:16
+
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_DB: airflow_meta
+      POSTGRES_PASSWORD: "${AF_DB_PASSWORD:?Missing AF_DB_PASSWORD}"
+
+    volumes:
+      - airflow-db-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "airflow", "-d", "airflow_meta"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+    restart: unless-stopped
+
+
+  # ==========================================================
+  # AIRFLOW INITIALIZATION
+  # ==========================================================
+
+  airflow-init:
+
+    <<: *airflow-common
+
+    environment:
+
+      <<: *airflow-env
+
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: "admin"
+      _AIRFLOW_WWW_USER_PASSWORD: "${AF_ADMIN_PASSWORD:?Missing AF_ADMIN_PASSWORD}"
+
+    command: ["db", "check-migrations", "-t", "60"]
+
+    depends_on:
+
+      airflow-db:
+        condition: service_healthy
+
+    restart: "no"
+
+
+  # ==========================================================
+  # AIRFLOW API SERVER
+  # ==========================================================
+
+  airflow-api-server:
+
+    <<: *airflow-service
+
+    command: api-server
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+
+  # ==========================================================
+  # AIRFLOW SCHEDULER
+  # ==========================================================
+
+  airflow-scheduler:
+
+    <<: *airflow-service
+
+    command: scheduler
+
+    depends_on:
+
+      <<: *airflow-deps
+
+      airflow-api-server:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8974/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+
+
+  # ==========================================================
+  # AIRFLOW DAG PROCESSOR
+  # ==========================================================
+
+  airflow-dag-processor:
+
+    <<: *airflow-service
+
+    command: dag-processor
+
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 20s
+      retries: 6
+      start_period: 60s
+
+
+# ============================================================
+# PERSISTENT VOLUMES
+# ============================================================
+
+volumes:
+
+  airflow-db-data:
+
+  airflow-logs:
