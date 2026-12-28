@@ -1,0 +1,42 @@
+version: 2
+
+snapshots:
+
+  # ============================================================
+  # PRODUCTS SNAPSHOT
+  # ============================================================
+
+  - name: snp_products
+    description: "History of catalog prices, assembly hours and product activity."
+
+    relation: source('raw', 'produkty')
+
+    config:
+      unique_key: produkt_id
+      strategy: check
+
+      check_cols:
+        - cena_katalogowa
+        - czas_montazu_rbh
+        - aktywny
+
+      hard_deletes: invalidate
+
+
+  # ============================================================
+  # PARTS SNAPSHOT
+  # ============================================================
+
+  - name: snp_parts
+    description: "History of unit costs for individual parts."
+
+    relation: source('raw', 'czesci')
+
+    config:
+      unique_key: czesc_id
+      strategy: check
+
+      check_cols:
+        - koszt_jednostkowy
+
+      hard_deletes: invalidate
