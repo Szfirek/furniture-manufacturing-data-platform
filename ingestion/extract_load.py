@@ -348,11 +348,11 @@ def test_connections():
         cursor.execute("SELECT DB_NAME()")
         database = cursor.fetchone()[0]
 
-        print(f"MS SQL Server connected: {database}")
+        logger.info(f"MS SQL Server connected: {database}")
         cursor.execute("SELECT COUNT(*) FROM dbo.Produkty;")
         source_products = cursor.fetchone()[0]
 
-        print(f"Source products: {source_products}")
+        logger.info(f"Source products: {source_products}")
 
     with get_postgres_connection() as target:
         cursor = target.cursor()
@@ -360,11 +360,11 @@ def test_connections():
         cursor.execute("SELECT current_database()")
         database = cursor.fetchone()[0]
 
-        print(f"PostgreSQL connected: {database}")
+        logger.info(f"PostgreSQL connected: {database}")
         cursor.execute("SELECT COUNT(*) FROM raw.produkty;")
         target_products = cursor.fetchone()[0]
 
-        print(f"Target products: {target_products}")
+        logger.info(f"Target products: {target_products}")
 
 
 # ==================================================
@@ -445,12 +445,12 @@ def check_change_tracking():
         try:
             current_version = get_current_version(cursor)
 
-            print("=" * 60)
-            print("CHANGE TRACKING STATUS")
-            print("=" * 60)
+            logger.info("=" * 60)
+            logger.info("CHANGE TRACKING STATUS")
+            logger.info("=" * 60)
 
-            print(f"Current version: {current_version}")
-            print("-" * 60)
+            logger.info(f"Current version: {current_version}")
+            logger.info("-" * 60)
 
             for table in TABLES_CONFIG:
 
@@ -464,7 +464,7 @@ def check_change_tracking():
                     table_name
                 )
 
-                print(
+                logger.info(
                     f"{table_name:<25} | "
                     f"Min valid version: {min_version}"
                 )

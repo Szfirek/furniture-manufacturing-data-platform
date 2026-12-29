@@ -14,6 +14,7 @@ import os
 import random
 import uuid
 from collections import Counter
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -384,7 +385,9 @@ def place_order(conn: pyodbc.Connection,klient_id: int,typ_klienta: str,adres_id
     try:
         cur.execute(tsql, klient_id, adres_id, wymagany_termin, koszt_wysylki, dzien)
         rows = fetch_last_resultset(cur)
-    except pyodbc.Error as exc:             # Np. błąd 50013 (brak wolnych godzin w kalendarzu)
+    except pyodbc.Error as exc:
+        if not conn.autocommit:
+            raise
         stats.orders_rejected_capacity += 1
         stats.errors[f"ZlozZamowienie: {str(exc)[:80]}"] += 1
         return None
@@ -417,6 +420,8 @@ def step_discounts_and_payments(conn: pyodbc.Connection,newly_created_orders: li
             drain_cursor(cur)
             stats.discounts_granted += 1
         except pyodbc.Error as exc:
+            if not conn.autocommit:
+                raise
             stats.errors[f"PrzyznajRabat: {str(exc)[:80]}"] += 1
 
     standard_methods = [m_id for m_id, deferred in payment_methods if not deferred]
@@ -475,6 +480,8 @@ def step_discounts_and_payments(conn: pyodbc.Connection,newly_created_orders: li
             drain_cursor(cur)
             stats.payments_registered += 1
         except pyodbc.Error as exc:
+            if not conn.autocommit:
+                raise
             stats.errors[f"RejestrujPlatnosc: {str(exc)[:80]}"] += 1
             continue
 
@@ -500,6 +507,8 @@ def step_discounts_and_payments(conn: pyodbc.Connection,newly_created_orders: li
                 else:
                     stats.payments_rejected += 1
             except pyodbc.Error as exc:
+                if not conn.autocommit:
+                    raise
                 stats.errors[f"RozliczPlatnosc: {str(exc)[:80]}"] += 1
 
     due_txs = [tx for tx, due in deferred_due_dates.items() if due <= dzien]
@@ -546,6 +555,8 @@ def step_discounts_and_payments(conn: pyodbc.Connection,newly_created_orders: li
                 else:
                     stats.payments_rejected += 1
             except pyodbc.Error as exc:
+                if not conn.autocommit:
+                    raise
                 stats.errors[f"RozliczPlatnosc(odroczona): {str(exc)[:80]}"] += 1
 
 
@@ -581,6 +592,8 @@ def step_production_and_shipping(conn: pyodbc.Connection,delayed_jobs: dict[int,
             drain_cursor(cur)
             stats.jobs_started += 1
         except pyodbc.Error as exc:
+            if not conn.autocommit:
+                raise
             stats.errors[f"RozpocznijZlecenie: {str(exc)[:80]}"] += 1
 
     cur.execute(
@@ -613,6 +626,8 @@ def step_production_and_shipping(conn: pyodbc.Connection,delayed_jobs: dict[int,
             drain_cursor(cur)
             stats.jobs_finished += 1
         except pyodbc.Error as exc:
+            if not conn.autocommit:
+                raise
             stats.errors[f"ZakonczZlecenie: {str(exc)[:80]}"] += 1
 
     cur.execute(
@@ -642,6 +657,8 @@ def step_production_and_shipping(conn: pyodbc.Connection,delayed_jobs: dict[int,
             drain_cursor(cur)
             stats.orders_shipped += 1
         except pyodbc.Error as exc:
+            if not conn.autocommit:
+                raise
             stats.errors[f"WyslijZamowienie: {str(exc)[:80]}"] += 1
 
     cur.execute(
@@ -659,6 +676,8 @@ def step_production_and_shipping(conn: pyodbc.Connection,delayed_jobs: dict[int,
                 drain_cursor(cur)
                 stats.orders_cancelled += 1
             except pyodbc.Error as exc:
+                if not conn.autocommit:
+                    raise
                 stats.errors[f"AnulujZamowienie: {str(exc)[:80]}"] += 1
 
 
@@ -683,6 +702,8 @@ def step_periodic_events(conn: pyodbc.Connection, dzien: date, stats: SimStats) 
         stats.replenishments_run += 1
         log.info("[%s] Uruchomiono usp_UzupelnijMagazyn.", dzien)
     except pyodbc.Error as exc:
+        if not conn.autocommit:
+            raise
         stats.errors[f"UzupelnijMagazyn: {str(exc)[:80]}"] += 1
 
     if dzien.month in (1, 4, 7, 10):
@@ -738,20 +759,20 @@ def step_periodic_events(conn: pyodbc.Connection, dzien: date, stats: SimStats) 
 
 def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje spójność danych, niezmienniki biznesowe i działanie widoków
     cur = conn.cursor()
-    print("\n" + "=" * 70)
-    print("RAPORT I TESTY WERYFIKACYJNE PO SYMULACJI")
-    print("=" * 70)
+    log.info("\n" + "=" * 70)
+    log.info("RAPORT I TESTY WERYFIKACYJNE PO SYMULACJI")
+    log.info("=" * 70)
 
     # 1. Liczba klientów i zamówień wg statusu
     cur.execute("SELECT TypKlienta, COUNT(*) FROM dbo.Klienci GROUP BY TypKlienta")
-    print("\nKlienci wg typu:", dict(cur.fetchall()))
+    log.info("Klienci wg typu %s", dict(cur.fetchall()))
 
     cur.execute("SELECT Status, COUNT(*) FROM dbo.Zamowienia GROUP BY Status ORDER BY COUNT(*) DESC")
     orders_by_status = cur.fetchall()
-    print("Zamówienia wg statusu:", dict(orders_by_status))
+    log.info("Zamówienia wg statusu %s", dict(orders_by_status))
 
     cur.execute("SELECT Status, COUNT(*) FROM dbo.Platnosci GROUP BY Status ORDER BY COUNT(*) DESC")
-    print("Płatności wg statusu:", dict(cur.fetchall()))
+    log.info("Płatności wg statusu %s", dict(cur.fetchall()))
 
     cur.execute(
         """
@@ -762,9 +783,9 @@ def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje
         GROUP BY Status
         """
     )
-    print("Zlecenia produkcyjne (Status: na_magazyn / pod_zamowienie):")
+    log.info("Zlecenia produkcyjne (Status: na_magazyn / pod_zamowienie):")
     for status, na_mag, pod_zam in cur.fetchall():
-        print(f"  - {status}: {na_mag} / {pod_zam}")
+        log.info(f"  - {status}: {na_mag} / {pod_zam}")
 
     # 2. Sprawdzenie opóźnionych zleceń
     cur.execute(
@@ -775,7 +796,7 @@ def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje
         """
     )
     delayed_count = cur.fetchone()[0]
-    print(f"\nZakończone zlecenia z opóźnieniem (> PlanowanyKoniec): {delayed_count}")
+    log.info(f"\nZakończone zlecenia z opóźnieniem (> PlanowanyKoniec): {delayed_count}")
 
     # 3. Sprawdzenie sezonowości miesięcznej
     cur.execute(
@@ -786,9 +807,9 @@ def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje
         ORDER BY Miesiac
         """
     )
-    print("\nZamówienia wg miesięcy:")
+    log.info("\nZamówienia wg miesięcy:")
     for miesiac, cnt in cur.fetchall():
-        print(f"  {miesiac}: {cnt}")
+        log.info(f"  {miesiac}: {cnt}")
 
     # 4. Asercje integralności biznesowej
     checks = [
@@ -810,14 +831,14 @@ def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje
         ),
     ]
 
-    print("\nTesty niezmienników:")
+    log.info("\nTesty niezmienników:")
     all_passed = True
     for name, sql in checks:
         cur.execute(sql)
         violations = cur.fetchone()[0]
         ok = violations == 0
         all_passed = all_passed and ok
-        print(f"  [{'OK' if ok else 'FAIL'}] {name} (naruszeń: {violations})")
+        log.info(f"  [{'OK' if ok else 'FAIL'}] {name} (naruszeń: {violations})")
 
     # 5. Smoke-test kluczowych widoków raportowych
     views = [
@@ -828,11 +849,11 @@ def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje
         "dbo.vw_ObciazenieMocy",
         "dbo.vw_PilnoscZamowien",
     ]
-    print("\nSmoke-test widoków:")
+    log.info("\nSmoke-test widoków:")
     for view in views:
         cur.execute(f"SELECT COUNT(*) FROM {view}")
         cnt = cur.fetchone()[0]
-        print(f"  [OK] {view}: {cnt} wierszy")
+        log.info(f"  [OK] {view}: {cnt} wierszy")
 
     if not all_passed:
         raise AssertionError("Co najmniej jeden test integralności zakończył się niepowodzeniem!")
@@ -842,6 +863,70 @@ def run_post_simulation_tests(conn: pyodbc.Connection) -> None:     # Weryfikuje
 # GŁÓWNA PĘTLA SYMULACJI
 # =============================================================================
 
+@contextmanager
+def simulation_connection(mode: str, day: date):
+    """Commit a daily simulation and its marker together. Keep backfill unchanged."""
+    daily = mode == "daily"
+    with closing(pyodbc.connect(CONN_STR, autocommit=not daily, timeout=15)) as conn:
+        if not daily:
+            yield conn
+            return
+
+        try:
+            with closing(conn.cursor()) as cur:
+                cur.execute("SET LOCK_TIMEOUT 30000")
+                last_day = cur.execute(
+                    """
+                    SELECT MAX(BusinessDate)
+                    FROM dbo.SimulationDays WITH (UPDLOCK, HOLDLOCK)
+                    """
+                ).fetchone()[0]
+                if last_day is None:
+                    raise RuntimeError("Missing simulation baseline. Run 08_simulation_days.sql.")
+
+                previous = cur.execute(
+                    "SELECT RunKind FROM dbo.SimulationDays WHERE BusinessDate = ?",
+                    day,
+                ).fetchone()
+
+            if previous is not None:
+                conn.rollback()
+                log.info("ALREADY_DONE day=%s kind=%s", day, previous[0])
+                yield None
+                return
+
+            if day < last_day:
+                raise ValueError(f"Cannot insert {day} before the last simulated day {last_day}")
+            if day > last_day + timedelta(days=1):
+                log.warning("DATE_GAP last_day=%s requested_day=%s", last_day, day)
+
+            log.info("SIMULATION_START day=%s", day)
+            yield conn
+
+            with closing(conn.cursor()) as cur:
+                state, depth = cur.execute("SELECT XACT_STATE(), @@TRANCOUNT").fetchone()
+                if state != 1 or depth != 1:
+                    raise RuntimeError(f"Unexpected SQL transaction state={state} depth={depth}")
+                cur.execute(
+                    """
+                    INSERT INTO dbo.SimulationDays (BusinessDate, RunKind, RunId)
+                    VALUES (?, 'DAILY', ?)
+                    """,
+                    day, os.getenv("SIMULATION_RUN_ID"),
+                )
+
+            conn.commit()
+        except BaseException:
+            log.exception("SIMULATION_ERROR day=%s", day)
+            try:
+                conn.rollback()
+            except pyodbc.Error:
+                log.exception("ROLLBACK_ERROR day=%s", day)
+            raise
+
+        log.info("SIMULATION_COMMITTED day=%s", day)
+
+
 def main() -> None:
     args = parse_args()
     end_date = args.date or END_DATE
@@ -850,8 +935,10 @@ def main() -> None:
     stats = SimStats()
     log.info("Łączenie z bazą SQL Server...")
 
-    # autocommit=True jest celowe: procedury składowane same zarządzają transakcjami i sp_getapplock
-    with pyodbc.connect(CONN_STR, autocommit=True) as conn:
+    with simulation_connection(args.mode, end_date) as conn:
+        if conn is None:
+            return
+
         max_rabat, payment_methods = ensure_prerequisites_and_calendar(conn, start_date, end_date)
         factory = DataFactory(conn, seed=RANDOM_SEED if args.mode == "backfill" else None)
 
@@ -950,7 +1037,7 @@ def main() -> None:
 
             dzien += timedelta(days=1)
 
-        log.info("Symulacja zakończona. Podsumowanie liczników: %s", stats)
+        log.info("Podsumowanie przed testami %s", stats)
         if stats.errors:
             log.warning("Zarejestrowane ostrzeżenia/odrzucenia z SQL Server:")
             for msg, cnt in stats.errors.most_common(10):
