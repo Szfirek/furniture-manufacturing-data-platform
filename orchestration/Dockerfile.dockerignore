@@ -1,0 +1,28 @@
+# ============================================================
+# EXCLUDE ALL FILES BY DEFAULT
+# ============================================================
+
+**
+
+
+# ============================================================
+# ALLOW ONLY BUILD REQUIREMENTS
+# ============================================================
+
+!generator/
+!generator/requirements.txt
+
+!ingestion/
+!ingestion/requirements.txt
+
+!dbt_project/
+!dbt_project/requirements.txt
+
+
+# ============================================================
+# DOCKER BUILD CONFIGURATION
+# ============================================================
+
+!orchestration/
+!orchestration/Dockerfile
+!orchestration/Dockerfile.dockerignore

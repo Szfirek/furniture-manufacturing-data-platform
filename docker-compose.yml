@@ -136,7 +136,7 @@ services:
       start_period: 60s
 
 
-  # ==========================================================
+    # ==========================================================
   # AIRFLOW SCHEDULER
   # ==========================================================
 
@@ -144,7 +144,77 @@ services:
 
     <<: *airflow-service
 
+    image: furniture-airflow-scheduler:3.4.1
+
+    build:
+      context: .
+      dockerfile: orchestration/Dockerfile
+
     command: scheduler
+
+
+    # ========================================================
+    # PIPELINE ENVIRONMENT
+    # ========================================================
+
+    env_file:
+      - ./.env.pipeline
+
+    environment:
+
+      <<: *airflow-env
+
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+
+
+    # ========================================================
+    # PROJECT VOLUMES
+    # ========================================================
+
+    volumes:
+
+      # Airflow
+
+      - ./orchestration/dags:/opt/airflow/dags:ro
+
+      - airflow-logs:/opt/airflow/logs
+
+
+      # Python generator
+
+      - ./generator:/opt/airflow/generator:ro
+
+
+      # Data ingestion
+
+      - ./ingestion:/opt/airflow/ingestion:ro
+
+
+      # dbt configuration
+
+      - ./dbt_project/dbt_project.yml:/opt/airflow/dbt_project/dbt_project.yml:ro
+
+      - ./dbt_project/profiles.yml.example:/opt/airflow/dbt_project/profiles.yml:ro
+
+
+      # dbt resources
+
+      - ./dbt_project/models:/opt/airflow/dbt_project/models:ro
+
+      - ./dbt_project/macros:/opt/airflow/dbt_project/macros:ro
+
+      - ./dbt_project/snapshots:/opt/airflow/dbt_project/snapshots:ro
+
+      - ./dbt_project/tests:/opt/airflow/dbt_project/tests:ro
+
+      - ./dbt_project/analyses:/opt/airflow/dbt_project/analyses:ro
+
+      - ./dbt_project/seeds:/opt/airflow/dbt_project/seeds:ro
+
+
+    # ========================================================
+    # SERVICE DEPENDENCIES
+    # ========================================================
 
     depends_on:
 
@@ -153,11 +223,21 @@ services:
       airflow-api-server:
         condition: service_healthy
 
+
+    # ========================================================
+    # HEALTH CHECK
+    # ========================================================
+
     healthcheck:
+
       test: ["CMD", "curl", "-fsS", "http://localhost:8974/health"]
+
       interval: 20s
+
       timeout: 10s
+
       retries: 6
+
       start_period: 60s
 
 
