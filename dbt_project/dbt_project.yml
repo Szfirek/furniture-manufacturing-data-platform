@@ -1,17 +1,8 @@
-# ============================================================
-# PROJECT CONFIGURATION
-# ============================================================
-
 name: 'dbt_project'
 version: '1.0.0'
 config-version: 2
 
 profile: 'dbt_project'
-
-
-# ============================================================
-# PROJECT PATHS
-# ============================================================
 
 model-paths: ["models"]
 analysis-paths: ["analyses"]
@@ -20,42 +11,27 @@ seed-paths: ["seeds"]
 macro-paths: ["macros"]
 snapshot-paths: ["snapshots"]
 
-
-# ============================================================
-# CLEAN TARGETS
-# ============================================================
-
 clean-targets:
   - "target"
   - "dbt_packages"
 
-
-# ============================================================
-# MODEL CONFIGURATION
-# ============================================================
-
 models:
   dbt_project:
 
-    # Source data standardization
     staging:
       +materialized: view
       +schema: staging
 
-    # Business logic and reusable transformations
     intermediate:
       +materialized: table
       +schema: intermediate
 
-    # Analytical star schema
     marts:
       +materialized: table
       +schema: marts
-
-
-# ============================================================
-# SNAPSHOT CONFIGURATION
-# ============================================================
+      reporting:
+        +grants:
+          select: ['furniture_dashboard']
 
 snapshots:
   dbt_project:
