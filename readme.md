@@ -94,83 +94,14 @@ All operational data is synthetically generated using Python and SQL Server stor
 
 ## Architecture
 
-```mermaid
-flowchart TD
-
-    subgraph ORCH["Orchestration"]
-        AF["Apache Airflow"]
-    end
-
-    subgraph SOURCE["Operational System"]
-        SIM["Python Business Simulator"]
-        SQL[("SQL Server OLTP")]
-        CT["Change Tracking"]
-
-        SIM --> SQL
-        SQL --> CT
-    end
-
-    subgraph INGEST["Extract and Load"]
-        EL["Python Ingestion"]
-        WM[("ETL Watermarks")]
-
-        EL <--> WM
-    end
-
-    subgraph DWH["PostgreSQL Data Warehouse"]
-
-        RAW[("Raw Layer")]
-
-        STG["Staging - 17 Views"]
-        SNP["SCD Type 2 - 2 Snapshots"]
-        INT["Intermediate - 4 Models"]
-
-        DIM["4 Dimensions"]
-        FACT["4 Fact Tables"]
-
-        RAW --> STG
-        RAW --> SNP
-
-        STG --> INT
-        SNP --> INT
-
-        STG --> DIM
-        SNP --> DIM
-
-        STG --> FACT
-        INT --> FACT
-        DIM --> FACT
-    end
-
-    subgraph QUALITY["Data Quality"]
-        TEST["252 dbt Test Definitions"]
-        ALERT["Logging and Failure Alerts"]
-    end
-
-    subgraph BI["Planned Analytics Layer"]
-        DASH["Business Intelligence Dashboard"]
-    end
-
-    CT --> EL
-    SQL -->|"Full refresh"| EL
-    EL --> RAW
-
-    AF -.-> SIM
-    AF -.-> EL
-    AF -.-> SNP
-    AF -.-> STG
-    AF -.-> TEST
-
-    FACT --> TEST
-    TEST -->|"Failure"| ALERT
-
-    FACT -.-> DASH
-    DIM -.-> DASH
-```
+![Airflow in Docker Compose runs the daily ELT pipeline between SQL Server and the PostgreSQL warehouse on the host machine.](docs/architecture.png)
 
 The platform follows an **ELT architecture**. Data is extracted from SQL Server, loaded into PostgreSQL and transformed inside the warehouse using dbt Core.
 
-Apache Airflow coordinates the execution of the entire pipeline.
+- **Docker Compose** runs Apache Airflow and its PostgreSQL metadata database (`airflow_meta`). The scheduler uses `LocalExecutor` to run the five tasks in the [daily pipeline](#pipeline-execution).
+- **The host machine** runs SQL Server (`FurnitureSourceDB`) and the PostgreSQL warehouse (`furniture_dwh`). Airflow tasks connect to both databases through `host.docker.internal`.
+
+The final task runs the [dbt test suite](#test-coverage). Airflow logs a `PIPELINE_ALERT` if a task exhausts its retries. A BI dashboard built on the data marts is planned for Stage 4.
 
 ---
 
