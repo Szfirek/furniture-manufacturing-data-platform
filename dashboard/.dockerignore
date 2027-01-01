@@ -2,4 +2,9 @@
 !requirements.txt
 !app.py
 !database.py
+!reporting.py
+!ui.py
+!.streamlit/
+.streamlit/*
+!.streamlit/config.toml
 !Dockerfile
