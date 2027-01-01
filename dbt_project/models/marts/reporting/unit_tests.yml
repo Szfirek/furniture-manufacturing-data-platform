@@ -1,0 +1,66 @@
+version: 2
+
+unit_tests:
+  - name: ut_reporting_cost_match_and_boundary
+    model: rpt_order_items
+    description: "Zmiana kosztu, brak historii, nakładanie okresów, niepełny koszt i anulowanie."
+    given:
+      - input: ref('fct_order_items')
+        rows:
+          - {order_item_key: '1:8', order_id: 1, product_id: 8, product_key: 'v8', ordered_at: '2026-02-01 00:00:00', quantity: 2, revenue_after_discount: '120.00', is_cancelled: false}
+          - {order_item_key: '2:8', order_id: 2, product_id: 8, product_key: '__UNKNOWN__', ordered_at: '2025-12-01 00:00:00', quantity: 1, revenue_after_discount: '60.00', is_cancelled: false}
+          - {order_item_key: '3:8', order_id: 3, product_id: 8, product_key: 'v8', ordered_at: '2026-02-02 00:00:00', quantity: 1, revenue_after_discount: '60.00', is_cancelled: true}
+          - {order_item_key: '4:9', order_id: 4, product_id: 9, product_key: 'v9', ordered_at: '2026-02-01 00:00:00', quantity: 1, revenue_after_discount: '80.00', is_cancelled: false}
+          - {order_item_key: '5:10', order_id: 5, product_id: 10, product_key: 'v10', ordered_at: '2026-02-01 00:00:00', quantity: 1, revenue_after_discount: '70.00', is_cancelled: false}
+      - input: ref('dim_products')
+        rows:
+          - {product_key: 'v8', category_name: 'Desks'}
+          - {product_key: '__UNKNOWN__', category_name: null}
+      - input: ref('int_product_bom_costs')
+        rows:
+          - {product_id: 8, valid_from: '2026-01-01 00:00:00', valid_to: '2026-02-01 00:00:00', is_cost_complete: true, unit_manufacturing_cost: '30.00'}
+          - {product_id: 8, valid_from: '2026-02-01 00:00:00', valid_to: null, is_cost_complete: true, unit_manufacturing_cost: '40.00'}
+          - {product_id: 9, valid_from: '2026-01-01 00:00:00', valid_to: null, is_cost_complete: false, unit_manufacturing_cost: null}
+          - {product_id: 10, valid_from: '2026-01-01 00:00:00', valid_to: null, is_cost_complete: true, unit_manufacturing_cost: '12.00'}
+          - {product_id: 10, valid_from: '2026-01-05 00:00:00', valid_to: null, is_cost_complete: true, unit_manufacturing_cost: '14.00'}
+    expect:
+      rows:
+        - {order_item_key: '1:8', cost_status: 'covered', category_name: 'Desks', covered_revenue: '120.00', estimated_cost: '80.00', estimated_margin: '40.00'}
+        - {order_item_key: '2:8', cost_status: 'missing', category_name: 'Unknown category', covered_revenue: null, estimated_cost: null, estimated_margin: null}
+        - {order_item_key: '4:9', cost_status: 'incomplete', category_name: 'Unknown category', covered_revenue: null, estimated_cost: null, estimated_margin: null}
+        - {order_item_key: '5:10', cost_status: 'ambiguous', category_name: 'Unknown category', covered_revenue: null, estimated_cost: null, estimated_margin: null}
+
+  - name: ut_reporting_shipments_once_per_order
+    model: rpt_shipments
+    description: "Dwie pozycje jednego zamówienia dają jedną wysyłkę. Brak terminu lub wysyłki wyklucza rekord."
+    given:
+      - input: ref('rpt_order_items')
+        rows:
+          - {order_id: 1, order_item_key: '1:5', shipped_date: '2026-03-01', required_date: '2026-03-01'}
+          - {order_id: 1, order_item_key: '1:6', shipped_date: '2026-03-01', required_date: '2026-03-01'}
+          - {order_id: 2, order_item_key: '2:7', shipped_date: '2026-03-02', required_date: '2026-03-01'}
+          - {order_id: 3, order_item_key: '3:8', shipped_date: '2026-02-28', required_date: '2026-03-01'}
+          - {order_id: 4, order_item_key: '4:9', shipped_date: '2026-03-01', required_date: null}
+          - {order_id: 5, order_item_key: '5:9', shipped_date: null, required_date: '2026-03-01'}
+    expect:
+      rows:
+        - {order_id: 1, shipment_timing: 'on_deadline', is_on_time: true, delay_days: 0}
+        - {order_id: 2, shipment_timing: 'late', is_on_time: false, delay_days: 1}
+        - {order_id: 3, shipment_timing: 'early', is_on_time: true, delay_days: 0}
+
+  - name: ut_reporting_capacity_thresholds
+    model: rpt_capacity_daily
+    description: "Próg przekraczamy powyżej 80%. W dniu bez godzin wykorzystanie pozostaje nieokreślone."
+    given:
+      - input: ref('fct_daily_capacity')
+        rows:
+          - {production_date: '2026-03-01', available_labor_hours: '10.00', allocated_labor_hours: '8.00'}
+          - {production_date: '2026-03-02', available_labor_hours: '10.00', allocated_labor_hours: '8.10'}
+          - {production_date: '2026-03-03', available_labor_hours: '0.00', allocated_labor_hours: '0.00'}
+          - {production_date: '2026-03-04', available_labor_hours: '0.00', allocated_labor_hours: '1.00'}
+    expect:
+      rows:
+        - {production_date: '2026-03-01', is_high_load: false, utilization_pct: '80.00', load_band: 'moderate'}
+        - {production_date: '2026-03-02', is_high_load: true, utilization_pct: '81.00', load_band: 'high'}
+        - {production_date: '2026-03-03', is_high_load: false, utilization_pct: null, load_band: 'no_capacity'}
+        - {production_date: '2026-03-04', is_high_load: false, utilization_pct: null, load_band: 'over_capacity'}

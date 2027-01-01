@@ -1,0 +1,235 @@
+version: 2
+
+models:
+  - name: rpt_order_items
+    description: "Jedna nieanulowana pozycja zamówienia. Podstawa filtrów po produkcie i przeliczeń KPI dla dowolnych okresów."
+    columns:
+      - name: order_item_key
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('fct_order_items')
+                field: order_item_key
+      - name: order_id
+        data_tests: [not_null]
+      - name: product_id
+        data_tests: [not_null]
+      - name: product_key
+        description: "Klucz wersji w chwili zamówienia lub __UNKNOWN__."
+        data_tests: [not_null]
+      - name: ordered_at
+        description: "Chwila zamówienia służąca do dopasowania okresu kosztu."
+      - name: order_date
+        data_tests: [not_null]
+      - name: category_name
+        description: "Unknown category dla pozycji bez przypisanej kategorii."
+        data_tests: [not_null]
+      - name: quantity
+        data_tests: [not_null]
+      - name: revenue_after_discount
+        description: "Wartość po rabacie, bez wysyłki. Obejmuje także otwarte zamówienia."
+        data_tests: [not_null]
+      - name: cost_status
+        description: "Brak okresu, niepełny koszt, wieloznaczne dopasowanie lub pełne pokrycie. Wieloznaczność wymaga interwencji."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['missing', 'incomplete', 'covered', 'ambiguous']
+      - name: unit_manufacturing_cost
+        description: "Koszt jednostkowy w chwili zamówienia, o ile znany."
+      - name: covered_revenue
+        description: "Wartość po rabacie wyłącznie dla pozycji objętych oszacowaniem marży."
+      - name: estimated_cost
+        description: "Liczba sztuk razy koszt jednostkowy."
+      - name: estimated_margin
+        description: "Marża kwotowa po rabacie. NULL dla pozycji bez kosztu."
+
+  - name: rpt_sales_daily
+    description: "Jeden dzień i kategoria. Licz zamówienia z rpt_order_items dla wielu kategorii. Przeliczaj wskaźniki z sum."
+    data_tests:
+      - unique:
+          name: unique_rpt_sales_daily_period_category
+          arguments:
+            column_name: "(cast(order_date as text) || ':' || coalesce(cast(category_id as text), 'unknown'))"
+    columns:
+      - name: order_date
+        data_tests: [not_null]
+      - name: category_id
+        description: "NULL oznacza brak historycznej kategorii."
+      - name: category_name
+        data_tests: [not_null]
+      - name: order_count
+        description: "Liczba unikalnych zamówień w tej kategorii i okresie."
+        data_tests: [not_null]
+      - name: item_count
+        description: "Liczba pozycji zamówień."
+      - name: covered_item_count
+        description: "Liczba pozycji z kompletnym kosztem."
+      - name: units_ordered
+        data_tests: [not_null]
+      - name: stock_units
+        description: "Sztuki z magazynu."
+      - name: production_units
+        description: "Sztuki do produkcji."
+      - name: order_value
+        description: "Wartość wszystkich nieanulowanych pozycji po rabacie."
+        data_tests: [not_null]
+      - name: covered_revenue
+        description: "Wartość pozycji z kompletnym kosztem."
+      - name: estimated_cost
+        description: "Suma oszacowanych kosztów dla pozycji z pokryciem."
+      - name: estimated_margin
+        description: "Marża kwotowa dla pozycji z pokryciem."
+      - name: coverage_pct
+        description: "Udział wartości pozycji z wiarygodnym kosztem w całej wartości zamówień."
+      - name: margin_pct
+        description: "Marża procentowa liczona na covered_revenue. Brak mianownika daje NULL."
+      - name: stock_pct
+        description: "Udział sztuk z magazynu."
+      - name: production_pct
+        description: "Udział sztuk do produkcji."
+
+  - name: rpt_sales_monthly
+    description: "Jeden miesiąc i kategoria. Licz zamówienia z rpt_order_items dla wielu kategorii. Przeliczaj wskaźniki z sum."
+    data_tests:
+      - unique:
+          name: unique_rpt_sales_monthly_period_category
+          arguments:
+            column_name: "(cast(order_month as text) || ':' || coalesce(cast(category_id as text), 'unknown'))"
+    columns:
+      - name: order_month
+        data_tests: [not_null]
+      - name: category_id
+        description: "NULL oznacza brak historycznej kategorii."
+      - name: category_name
+        data_tests: [not_null]
+      - name: order_count
+        description: "Liczba unikalnych zamówień w tej kategorii i okresie."
+        data_tests: [not_null]
+      - name: item_count
+        description: "Liczba pozycji zamówień."
+      - name: covered_item_count
+        description: "Liczba pozycji z kompletnym kosztem."
+      - name: units_ordered
+        data_tests: [not_null]
+      - name: stock_units
+        description: "Sztuki z magazynu."
+      - name: production_units
+        description: "Sztuki do produkcji."
+      - name: order_value
+        description: "Wartość wszystkich nieanulowanych pozycji po rabacie."
+        data_tests: [not_null]
+      - name: covered_revenue
+        description: "Wartość pozycji z kompletnym kosztem."
+      - name: estimated_cost
+        description: "Suma oszacowanych kosztów dla pozycji z pokryciem."
+      - name: estimated_margin
+        description: "Marża kwotowa dla pozycji z pokryciem."
+      - name: coverage_pct
+        description: "Udział wartości pozycji z wiarygodnym kosztem w całej wartości zamówień."
+      - name: margin_pct
+        description: "Marża procentowa liczona na covered_revenue. Brak mianownika daje NULL."
+      - name: stock_pct
+        description: "Udział sztuk z magazynu."
+      - name: production_pct
+        description: "Udział sztuk do produkcji."
+
+  - name: rpt_shipments
+    description: "Jedno wysłane, nieanulowane zamówienie ze znanym terminem. Wysyłka w dniu terminu jest terminowa."
+    columns:
+      - name: order_id
+        data_tests: [not_null, unique]
+      - name: shipped_date
+        data_tests: [not_null]
+      - name: required_date
+        data_tests: [not_null]
+      - name: shipment_month
+        description: "Początek miesiąca wysyłki."
+      - name: shipment_timing
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['early', 'on_deadline', 'late']
+      - name: is_on_time
+        data_tests: [not_null]
+      - name: delay_days
+        description: "Liczba dni po terminie lub zero przy wysyłce terminowej."
+
+  - name: rpt_shipments_monthly
+    description: "Jeden miesiąc wysyłki z co najmniej jednym zamówieniem ze znanym terminem."
+    columns:
+      - name: shipment_month
+        data_tests: [not_null, unique]
+      - name: shipped_orders
+        data_tests: [not_null]
+      - name: early_orders
+        description: "Wysłane przed terminem."
+      - name: on_deadline_orders
+        description: "Wysłane w dniu terminu."
+      - name: late_orders
+        description: "Wysłane po terminie."
+      - name: avg_late_days
+        description: "Średnie opóźnienie tylko spóźnionych wysyłek. NULL, gdy brak opóźnień."
+      - name: early_pct
+        description: "Odsetek wysyłek przed terminem."
+      - name: on_time_pct
+        description: "Odsetek wysyłek przed terminem lub w dniu terminu."
+        data_tests: [not_null]
+      - name: late_pct
+        description: "Odsetek wysyłek po terminie."
+
+  - name: rpt_capacity_daily
+    description: "Jeden dzień planu całego zakładu. Filtruj tylko według daty produkcji. W okresie dziel sumy godzin dla dni z dodatnią dostępną mocą."
+    columns:
+      - name: production_date
+        data_tests: [not_null, unique]
+      - name: available_labor_hours
+        data_tests: [not_null]
+      - name: allocated_labor_hours
+        data_tests: [not_null]
+      - name: utilization_pct
+        description: "Procent wykorzystania. NULL, gdy brak mocy."
+      - name: is_high_load
+        description: "Przydzielono powyżej 80% dodatniej dostępnej mocy."
+        data_tests: [not_null]
+      - name: is_over_capacity
+        description: "Przydział przekracza dostępną moc także w dzień bez mocy."
+      - name: load_band
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['no_capacity', 'low', 'moderate', 'high', 'critical', 'over_capacity']
+
+  - name: rpt_product_cost_history
+    description: "Jeden okres kosztowy produktu. Od valid_from włącznie do valid_to wyłącznie. Receptura i stawka pracy są bieżące."
+    data_tests:
+      - unique:
+          name: unique_rpt_product_cost_history_period
+          arguments:
+            column_name: "(cast(product_id as text) || ':' || cast(valid_from as text))"
+    columns:
+      - name: product_id
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: valid_to
+        description: "NULL oznacza otwarty okres."
+      - name: is_cost_complete
+        data_tests: [not_null]
+      - name: material_cost
+        description: "Koszt materiałów na sztukę."
+      - name: labor_cost
+        description: "Koszt robocizny na sztukę."
+      - name: unit_manufacturing_cost
+        description: "Łączny koszt wytworzenia sztuki."
+      - name: catalog_margin
+        description: "Marża katalogowa na sztukę przed rabatem."
+      - name: catalog_margin_pct
+        description: "Marża katalogowa względem ceny katalogowej."
+      - name: material_cost_change
+        description: "Kwotowa zmiana kosztu materiałów między sąsiadującymi okresami. NULL przy luce lub braku danych."
