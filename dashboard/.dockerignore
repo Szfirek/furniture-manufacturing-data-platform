@@ -5,6 +5,7 @@
 !database.py
 !reporting.py
 !sales_charts.py
+!shipment_charts.py
 !ui.py
 !.streamlit/
 .streamlit/*

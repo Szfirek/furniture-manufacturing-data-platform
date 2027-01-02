@@ -61,7 +61,17 @@ SCOPE = """
     )
 """
 
-SUMMARY = SCOPE + """
+SHIPMENT_SCOPE = SCOPE + """
+    , eligible_shipments as (
+        select s.order_id, s.shipped_date, s.required_date, s.shipment_month,
+               s.shipment_timing, s.is_on_time, s.delay_days
+        from dbt_dev_marts.rpt_shipments s
+        where s.shipped_date between :start_day and :end_day
+          and exists (select 1 from selected i where i.order_id = s.order_id)
+    )
+"""
+
+SUMMARY = SHIPMENT_SCOPE + """
     , sales as (
         select count(distinct order_id) as order_count,
                count(*) as line_count,
@@ -92,10 +102,10 @@ SUMMARY = SCOPE + """
                round(100.0 * count(*) filter (where s.shipment_timing = 'early')
                      / nullif(count(*), 0), 2) as early_pct,
                round(100.0 * count(*) filter (where s.is_on_time)
-                     / nullif(count(*), 0), 2) as on_time_pct
-        from dbt_dev_marts.rpt_shipments s
-        where s.shipped_date between :start_day and :end_day
-          and exists (select 1 from selected i where i.order_id = s.order_id)
+                     / nullif(count(*), 0), 2) as on_time_pct,
+               round(avg(s.delay_days) filter (where s.shipment_timing = 'late'), 2) as avg_late_days,
+               max(s.delay_days) filter (where s.shipment_timing = 'late') as max_late_days
+        from eligible_shipments s
     ),
     capacity as (
         select count(*) filter (where available_labor_hours > 0) as working_days,
@@ -109,6 +119,33 @@ SUMMARY = SCOPE + """
     select sales.*, shipping.*, capacity.*,
            round(cast(100.0 * allocated / nullif(available, 0) as numeric), 2) as utilization_pct
     from sales cross join shipping cross join capacity
+"""
+
+MONTHLY_SHIPMENTS = """
+    select shipment_month as period_start, shipped_orders, early_orders,
+           on_deadline_orders, late_orders, avg_late_days
+    from dbt_dev_marts.rpt_shipments_monthly
+    where shipment_month between :start_day and :end_day
+    order by shipment_month
+"""
+
+FILTERED_SHIPMENTS = SHIPMENT_SCOPE + """
+    select shipment_month as period_start, count(*) as shipped_orders,
+           count(*) filter (where shipment_timing = 'early') as early_orders,
+           count(*) filter (where shipment_timing = 'on_deadline') as on_deadline_orders,
+           count(*) filter (where shipment_timing = 'late') as late_orders,
+           round(avg(delay_days) filter (where shipment_timing = 'late'), 2) as avg_late_days
+    from eligible_shipments
+    group by shipment_month
+    order by shipment_month
+"""
+
+LATE_SHIPMENTS = SHIPMENT_SCOPE + """
+    select order_id, required_date, shipped_date, delay_days
+    from eligible_shipments
+    where shipment_timing = 'late'
+    order by delay_days desc, shipped_date desc, order_id
+    limit 20
 """
 
 CAPACITY_DAYS = """
@@ -225,6 +262,17 @@ def load_dashboard(start_day, end_day, category, product, monthly=True, split=Tr
         conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         check_access(conn)
         summary = dict(conn.execute(text(SUMMARY), params).mappings().one())
+        shipment_sql = FILTERED_SHIPMENTS
+        if category is None and product is None and full_months(start_day, end_day):
+            shipment_sql = MONTHLY_SHIPMENTS
+        summary["shipment_months"] = [
+            dict(row) for row in conn.execute(text(shipment_sql), params).mappings()
+        ]
+        summary["late_shipments"] = []
+        if summary["late_orders"]:
+            summary["late_shipments"] = [
+                dict(row) for row in conn.execute(text(LATE_SHIPMENTS), params).mappings()
+            ]
         summary["capacity_days"] = [
             dict(row) for row in conn.execute(text(CAPACITY_DAYS), params).mappings()
         ]

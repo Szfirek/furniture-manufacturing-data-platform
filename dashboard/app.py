@@ -6,6 +6,7 @@ from capacity_charts import capacity_panel
 from database import REPORTS, DashboardError
 from reporting import load_catalog, load_dashboard, refresh
 from sales_charts import sales_panel
+from shipment_charts import shipment_panel
 from ui import STYLES, brand, header, kpi_cards, money, number, percent, section
 
 st.set_page_config(
@@ -115,7 +116,7 @@ def overview(data, categories, start, end, monthly, names):
     st.caption("Orders without a historical product version use current catalog labels. Costs still use the order date.")
 
 
-def production(data):
+def production(data, start, end):
     section("Factory plan", "Full reporting period · Planned hours for the whole factory, including future work.")
     a, b, c = st.columns(3)
     a.metric("Utilization", percent(data["utilization_pct"]), border=True)
@@ -126,14 +127,7 @@ def production(data):
     if data["overload_days"]:
         st.warning("Planned hours exceed available hours on at least one day.")
     capacity_panel(data["capacity_days"])
-    section("Shipment timing", "By dispatch date · One shipment per order with a known deadline.")
-    if data["eligible_orders"]:
-        a, b, c = st.columns(3)
-        a.metric("Early", number(data["early_orders"]), border=True)
-        b.metric("On deadline", number(data["on_deadline_orders"]), border=True)
-        c.metric("Late", number(data["late_orders"]), border=True)
-    else:
-        st.info("No eligible shipments in this selection.")
+    shipment_panel(data, start, end)
     section("Fulfillment mix", "By order date · Share of ordered units.")
     a, b = st.columns(2)
     a.metric("From stock", percent(data["stock_pct"]), border=True)
@@ -192,7 +186,7 @@ def main():
         names = sorted({item["category_name"] for item in products})
         overview(data, categories, start, end, monthly, names)
     with operations:
-        production(data)
+        production(data, start, end)
     with margin:
         costs(data)
 
