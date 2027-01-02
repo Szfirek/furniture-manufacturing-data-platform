@@ -16,6 +16,7 @@ REPORTS = (
     "rpt_shipments_monthly",
     "rpt_capacity_daily",
     "rpt_product_cost_history",
+    "rpt_order_production_costs",
 )
 
 ACCESS_SQL = """

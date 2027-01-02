@@ -2,6 +2,7 @@
 !requirements.txt
 !app.py
 !capacity_charts.py
+!cost_charts.py
 !database.py
 !fulfillment_charts.py
 !reporting.py

@@ -6,7 +6,12 @@ from database import check_access, connection
 from sqlalchemy import text
 
 BOUNDS = """
-    select min(first_day) as first_day, max(last_day) as last_day
+    select coalesce(min(first_day), (
+               select cast(min(valid_from) as date) from dbt_dev_marts.rpt_product_cost_history
+           )) as first_day,
+           coalesce(max(last_day), (
+               select cast(max(valid_from) as date) from dbt_dev_marts.rpt_product_cost_history
+           )) as last_day
     from (
         select min(order_date) as first_day, max(order_date) as last_day
         from dbt_dev_marts.rpt_order_items
@@ -166,6 +171,46 @@ FULFILLMENT = SCOPE + """
     order by period_start, category_name, product_name, product_id
 """
 
+MONTHLY_COSTS = """
+    with totals as (
+        select cast(date_trunc('month', order_date) as date) as period_start, product_id,
+               max(product_name) as product_name, max(category_name) as category_name,
+               sum(requested_units) as requested_units, sum(matched_units) as matched_units,
+               sum(catalog_value) as price, sum(manufacturing_total) as cost,
+               sum(estimated_material_total) as materials, sum(estimated_labor_total) as labor,
+               count(*) filter (
+                   where matched_units > 0 and estimated_labor_total is null
+               ) as missing_split
+        from dbt_dev_marts.rpt_order_production_costs
+        where order_date between :start_day and :end_day
+          and (cast(:product as bigint) is null or product_id = :product)
+          and (cast(:category as text) is null or category_name = :category)
+        group by product_id, cast(date_trunc('month', order_date) as date)
+    )
+    select period_start, product_id, product_name, category_name, requested_units, matched_units,
+           round(1.0 * price / nullif(matched_units, 0), 2) as catalog_price,
+           round(1.0 * cost / nullif(matched_units, 0), 2) as unit_manufacturing_cost,
+           round(1.0 * (price - cost) / nullif(matched_units, 0), 2) as catalog_margin,
+           round(100.0 * (price - cost) / nullif(price, 0), 2) as catalog_margin_pct,
+           case when missing_split = 0 then
+               round(1.0 * materials / nullif(matched_units, 0), 2) end as material_cost,
+           case when missing_split = 0 then
+               round(1.0 * labor / nullif(matched_units, 0), 2) end as labor_cost
+    from totals
+    order by product_id, period_start
+"""
+
+COST_HISTORY = """
+    select product_id, product_name, category_name, valid_from, valid_to,
+           is_cost_complete, catalog_price, material_cost, labor_cost,
+           unit_manufacturing_cost, catalog_margin, catalog_margin_pct, material_cost_change,
+           valid_from < :history_end and (valid_to is null or valid_to > :start_day) as in_period
+    from dbt_dev_marts.rpt_product_cost_history
+    where (cast(:product as bigint) is null or product_id = :product)
+      and (cast(:category as text) is null or category_name = :category)
+    order by product_id, valid_from
+"""
+
 CAPACITY_DAYS = """
     select production_date, available_labor_hours, allocated_labor_hours,
            order_labor_hours, stock_labor_hours, unmatched_labor_hours, free_labor_hours,
@@ -293,6 +338,13 @@ def load_dashboard(start_day, end_day, category, product, monthly=True, split=Tr
             ]
         summary["fulfillment"] = [
             dict(row) for row in conn.execute(text(FULFILLMENT), params).mappings()
+        ]
+        summary["monthly_costs"] = [
+            dict(row) for row in conn.execute(text(MONTHLY_COSTS), params).mappings()
+        ]
+        history_params = dict(params, history_end=end_day + timedelta(days=1))
+        summary["cost_history"] = [
+            dict(row) for row in conn.execute(text(COST_HISTORY), history_params).mappings()
         ]
         summary["capacity_days"] = [
             dict(row) for row in conn.execute(text(CAPACITY_DAYS), params).mappings()

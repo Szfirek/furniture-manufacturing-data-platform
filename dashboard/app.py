@@ -3,6 +3,7 @@ from collections import Counter
 import pandas as pd
 import streamlit as st
 from capacity_charts import capacity_panel
+from cost_charts import history_panel
 from database import REPORTS, DashboardError
 from fulfillment_charts import fulfillment_panel
 from reporting import load_catalog, load_dashboard, refresh
@@ -67,7 +68,7 @@ def filter_panel(first, last, products):
             placeholder="All products",
             key=f"product_{key}_{category!r}",
         )
-        st.caption("Product filters apply to orders and their shipments. Capacity covers the factory.")
+        st.caption("Product filters apply to orders, shipments and cost history. Capacity covers the factory.")
         st.markdown("**Sales trends**")
         interval = st.radio(
             "Trend interval", ("Monthly", "Daily"), horizontal=True, key="interval_" + key
@@ -134,8 +135,8 @@ def production(data, start, end):
 
 def costs(data):
     section(
-        "Historical cost coverage",
-        "Only order lines with one complete cost period contribute to estimated margin.",
+        "Snapshot coverage · Order lines",
+        "All matching order lines under the sidebar filters. This KPI requires a complete snapshot at order time.",
     )
     if not data["line_count"]:
         st.info("No order lines match your selection.")
@@ -186,6 +187,9 @@ def main():
     with operations:
         production(data, start, end)
     with margin:
+        history_panel(
+            data["cost_history"], category, product, data["monthly_costs"], start, end
+        )
         costs(data)
 
 

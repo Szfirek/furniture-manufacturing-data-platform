@@ -1,0 +1,55 @@
+version: 2
+
+models:
+  - name: rpt_order_production_costs
+    description: "Jedna pozycja zamówienia z produkcją na zamówienie. Data pochodzi z zamówienia, cena przed rabatem z pozycji, a koszt ze zleceń. Podział na materiały i pracę wykorzystuje bieżącą stawkę godzinową."
+    columns:
+      - name: order_item_key
+        data_tests: [not_null, unique]
+      - name: order_date
+        data_tests: [not_null]
+      - name: product_id
+        data_tests: [not_null]
+      - name: match_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['matched', 'no_job', 'invalid', 'quantity_mismatch']
+      - name: requested_units
+        description: "Liczba sztuk skierowanych do produkcji bez sztuk pobranych z magazynu."
+        data_tests: [not_null]
+      - name: matched_units
+        data_tests: [not_null]
+
+unit_tests:
+  - name: ut_order_production_costs_split_and_missing
+    model: rpt_order_production_costs
+    given:
+      - input: ref('rpt_order_items')
+        rows:
+          - {order_item_key: '1:8', order_id: 1, product_id: 8, order_date: '2026-07-01', quantity_to_produce: 3}
+          - {order_item_key: '2:8', order_id: 2, product_id: 8, order_date: '2026-07-03', quantity_to_produce: 1}
+          - {order_item_key: '3:8', order_id: 3, product_id: 8, order_date: '2026-07-04', quantity_to_produce: 0}
+          - {order_item_key: '4:8', order_id: 4, product_id: 8, order_date: '2026-07-05', quantity_to_produce: 2}
+      - input: ref('fct_order_items')
+        rows:
+          - {order_item_key: '1:8', unit_price: '100.00', is_cancelled: false}
+          - {order_item_key: '2:8', unit_price: '120.00', is_cancelled: false}
+          - {order_item_key: '3:8', unit_price: '130.00', is_cancelled: false}
+          - {order_item_key: '4:8', unit_price: '150.00', is_cancelled: false}
+      - input: ref('fct_production_orders')
+        rows:
+          - {order_id: 1, product_id: 8, production_status: 'ZAKONCZONE', quantity: 1, unit_cost: '40.00', labor_hours_per_unit: '1.000'}
+          - {order_id: 1, product_id: 8, production_status: 'W_TOKU', quantity: 2, unit_cost: '55.00', labor_hours_per_unit: '1.000'}
+          - {order_id: 1, product_id: 8, production_status: 'ANULOWANE', quantity: 3, unit_cost: '45.00', labor_hours_per_unit: '1.000'}
+          - {order_id: 2, product_id: 9, production_status: 'ZAKONCZONE', quantity: 1, unit_cost: '42.00', labor_hours_per_unit: '1.000'}
+          - {order_id: 4, product_id: 8, production_status: 'ZAPLANOWANE', quantity: 1, unit_cost: '41.00', labor_hours_per_unit: '1.000'}
+      - input: ref('stg_settings')
+        rows:
+          - {setting_id: 1, labor_hour_rate: '20.00'}
+    expect:
+      rows:
+        - {order_item_key: '1:8', match_status: 'matched', matched_units: 3, catalog_value: '300.00', manufacturing_total: '150.00', estimated_labor_total: '60.00', estimated_material_total: '90.00'}
+        - {order_item_key: '2:8', match_status: 'no_job', matched_units: 0, catalog_value: null, manufacturing_total: null, estimated_labor_total: null, estimated_material_total: null}
+        - {order_item_key: '4:8', match_status: 'quantity_mismatch', matched_units: 0, catalog_value: null, manufacturing_total: null, estimated_labor_total: null, estimated_material_total: null}

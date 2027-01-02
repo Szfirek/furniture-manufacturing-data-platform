@@ -10,7 +10,7 @@ COPY requirements.txt .
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 10001 dashboard
 
-COPY app.py capacity_charts.py database.py fulfillment_charts.py reporting.py sales_charts.py shipment_charts.py ui.py ./
+COPY app.py capacity_charts.py cost_charts.py database.py fulfillment_charts.py reporting.py sales_charts.py shipment_charts.py ui.py ./
 COPY .streamlit/config.toml ./.streamlit/config.toml
 
 USER dashboard
