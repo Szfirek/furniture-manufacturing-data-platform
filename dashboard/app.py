@@ -1,7 +1,10 @@
+from collections import Counter
+
 import pandas as pd
 import streamlit as st
-from database import DashboardError
+from database import REPORTS, DashboardError
 from reporting import load_catalog, load_dashboard, refresh
+from sales_charts import sales_panel
 from ui import STYLES, brand, header, kpi_cards, money, number, percent, section
 
 st.set_page_config(
@@ -14,6 +17,22 @@ st.set_page_config(
 
 def reset_filters():
     st.session_state["revision"] = st.session_state.get("revision", 0) + 1
+
+
+def product_labels(products, category):
+    choices = {}
+    for row in products:
+        if category is not None and row["category_name"] != category:
+            continue
+        key = row["product_id"]
+        if key not in choices or row["priority"] > choices[key]["priority"]:
+            choices[key] = row
+    counts = Counter(row["product_name"] for row in choices.values())
+    return {
+        key: row["product_name"] if counts[row["product_name"]] == 1
+        else f'{row["product_name"]} · {row["category_name"]}'
+        for key, row in choices.items()
+    }
 
 
 def filter_panel(first, last, products):
@@ -36,38 +55,38 @@ def filter_panel(first, last, products):
             placeholder="All categories",
             key="category_" + key,
         )
-        labels = {}
-        for row in products:
-            if category is not None and row["category_name"] != category:
-                continue
-            product_id = row["product_id"]
-            if row["product_name"] or product_id not in labels:
-                labels[product_id] = row["product_name"] or "Product"
+        labels = product_labels(products, category)
         product = st.selectbox(
             "Product",
-            sorted(labels, key=lambda item: (labels[item], item)),
+            sorted(labels, key=lambda item: labels[item].casefold()),
             index=None,
-            format_func=lambda item: f"{labels[item]} · ID {item}",
+            format_func=lambda item: labels.get(item, "All products"),
             placeholder="All products",
             key=f"product_{key}_{category!r}",
         )
         st.caption("Product filters apply to orders and their shipments. Capacity covers the factory.")
+        st.markdown("**Sales trends**")
+        interval = st.radio(
+            "Trend interval", ("Monthly", "Daily"), horizontal=True, key="interval_" + key
+        )
+        split = st.toggle("Split by category", value=True, key="split_" + key)
         st.button("Reset filters", on_click=reset_filters, width="stretch")
         st.divider()
         st.caption("PostgreSQL · dbt_dev_marts")
-        st.caption("Read-only access · 7 reports")
+        st.caption(f"Read-only access · {len(REPORTS)} reports")
         st.caption("Results are cached for up to 5 minutes.")
     if not period or len(period) != 2:
         st.info("Select the start and end dates to view results.")
         st.stop()
-    return period[0], period[1], category, product
+    return period[0], period[1], category, product, interval == "Monthly", split
 
 
-def overview(data, categories):
+def overview(data, categories, start, end, monthly, names):
     kpi_cards(data)
     if not categories:
         st.info("No matching order lines. Try a wider period or reset the product filters.")
         return
+    sales_panel(data, start, end, monthly, names)
     section(
         "Order mix",
         "By order date. An order can contain products from multiple categories.",
@@ -92,7 +111,7 @@ def overview(data, categories):
             "Est. margin": st.column_config.NumberColumn(format="%.2f%%"),
         },
     )
-    st.caption("Missing historical product versions are grouped under Unknown category.")
+    st.caption("Orders without a historical product version use current catalog labels. Costs still use the order date.")
 
 
 def production(data):
@@ -160,15 +179,16 @@ def main():
     if first is None or last is None:
         st.info("No reporting dates are available. Refresh after the next warehouse load.")
         return
-    start, end, category, product = filter_panel(first, last, products)
+    start, end, category, product, monthly, split = filter_panel(first, last, products)
     with st.spinner("Calculating metrics…"):
-        data, categories, retrieved = load_dashboard(start, end, category, product)
+        data, categories, retrieved = load_dashboard(start, end, category, product, monthly, split)
     header(start, end, retrieved)
     executive, operations, margin = st.tabs([
         "Executive overview", "Production & fulfillment", "Cost & margin analysis"
     ])
     with executive:
-        overview(data, categories)
+        names = sorted({item["category_name"] for item in products})
+        overview(data, categories, start, end, monthly, names)
     with operations:
         production(data)
     with margin:

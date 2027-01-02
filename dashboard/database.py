@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 REPORTS = (
+    "rpt_product_catalog",
     "rpt_order_items",
     "rpt_sales_daily",
     "rpt_sales_monthly",
@@ -122,6 +123,10 @@ if __name__ == "__main__":
         reports = inspect_reports()
     except DashboardError as error:
         sys.exit(str(error))
-    logging.info("PASS | furniture_dwh | furniture_dashboard | read-only | %d/7 reports", len(reports))
+    logging.info(
+        "PASS | furniture_dwh | furniture_dashboard | read-only | %d/%d reports",
+        len(reports),
+        len(REPORTS),
+    )
     for report in reports:
         logging.info("%s %s", report["Report"], report["Data"])

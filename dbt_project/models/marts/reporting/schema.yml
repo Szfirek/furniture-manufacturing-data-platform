@@ -1,6 +1,18 @@
 version: 2
 
 models:
+  - name: rpt_product_catalog
+    description: "Bieżące nazwy i kategorie wszystkich produktów, również bez zamówień. Jeden wiersz na produkt."
+    columns:
+      - name: product_id
+        data_tests: [not_null, unique]
+      - name: product_name
+        data_tests: [not_null]
+      - name: category_id
+        data_tests: [not_null]
+      - name: category_name
+        data_tests: [not_null]
+
   - name: rpt_order_items
     description: "Jedna nieanulowana pozycja zamówienia. Podstawa filtrów po produkcie i przeliczeń KPI dla dowolnych okresów."
     columns:
@@ -23,8 +35,10 @@ models:
         description: "Chwila zamówienia służąca do dopasowania okresu kosztu."
       - name: order_date
         data_tests: [not_null]
+      - name: product_name
+        description: "Nazwa z wersji historycznej lub bieżącego katalogu."
       - name: category_name
-        description: "Unknown category dla pozycji bez przypisanej kategorii."
+        description: "Kategoria z wersji historycznej lub bieżącego katalogu. Unknown category oznacza brak obu źródeł."
         data_tests: [not_null]
       - name: quantity
         data_tests: [not_null]

@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from calendar import monthrange
+from datetime import date, datetime, timedelta, timezone
 
 import streamlit as st
 from database import check_access, connection
@@ -19,10 +20,27 @@ BOUNDS = """
 """
 
 CATALOG = """
-    select category_name, product_id, max(product_name) as product_name
-    from dbt_dev_marts.rpt_order_items
-    group by category_name, product_id
-    order by category_name, product_id
+    with options as (
+        select product_id, product_name, category_name, 1 as priority, null as observed
+        from dbt_dev_marts.rpt_product_catalog
+        union all
+        select product_id, product_name, category_name, 0 as priority, max(order_date) as observed
+        from dbt_dev_marts.rpt_order_items
+        group by product_id, product_name, category_name
+    ),
+    ranked as (
+        select product_id, product_name, category_name, priority,
+               row_number() over (
+                   partition by product_id, category_name
+                   order by priority desc, observed desc, product_name
+               ) as label_rank
+        from options
+        where product_name is not null and category_name is not null
+    )
+    select product_id, product_name, category_name, priority
+    from ranked
+    where label_rank = 1
+    order by priority, category_name, product_name, product_id
 """
 
 SCOPE = """
@@ -105,6 +123,78 @@ CATEGORIES = SCOPE + """
 """
 
 
+PREVIOUS = SCOPE + """
+    select sum(revenue_after_discount) as order_value,
+           round(100.0 * sum(estimated_margin) / nullif(sum(covered_revenue), 0), 2) as margin_pct,
+           round(100.0 * coalesce(sum(covered_revenue), 0) /
+                 nullif(sum(revenue_after_discount), 0), 2) as coverage_pct,
+           (select min(order_date) from dbt_dev_marts.rpt_order_items) as first_order,
+           (select max(order_date) from dbt_dev_marts.rpt_order_items) as last_order
+    from ordered
+"""
+
+MONTHLY_SALES = """
+    select order_month as sales_day, category_name, order_value, covered_revenue, estimated_margin
+    from dbt_dev_marts.rpt_sales_monthly
+    where order_month between :start_day and :end_day
+"""
+
+DAILY_SALES = """
+    select order_date as sales_day, category_name, order_value, covered_revenue, estimated_margin
+    from dbt_dev_marts.rpt_sales_daily
+    where order_date between :start_day and :end_day
+"""
+
+PRODUCT_SALES = """
+    select order_date as sales_day, category_name, revenue_after_discount as order_value,
+           covered_revenue, estimated_margin
+    from dbt_dev_marts.rpt_order_items
+    where order_date between :start_day and :end_day and product_id = :product
+"""
+
+TREND = """
+    with source_data as ({source}),
+    bucketed as (
+        select {bucket} as period_start,
+               case when cast(:split as boolean) then category_name else 'Total' end as series,
+               order_value, covered_revenue, estimated_margin
+        from source_data
+        where cast(:category as text) is null or category_name = :category
+    )
+    select period_start, series, sum(order_value) as order_value,
+           sum(covered_revenue) as covered_revenue, sum(estimated_margin) as estimated_margin,
+           round(100.0 * sum(estimated_margin) / nullif(sum(covered_revenue), 0), 2) as margin_pct,
+           round(100.0 * coalesce(sum(covered_revenue), 0)
+                 / nullif(sum(order_value), 0), 2) as coverage_pct
+    from bucketed
+    group by period_start, series
+    order by period_start, series
+"""
+
+
+def full_months(start, end):
+    return start.day == 1 and end.day == monthrange(end.year, end.month)[1]
+
+
+def previous_period(start, end):
+    previous_end = start - timedelta(days=1)
+    if full_months(start, end):
+        months = (end.year - start.year) * 12 + end.month - start.month + 1
+        year, month = divmod(start.year * 12 + start.month - 1 - months, 12)
+        return date(year, month + 1, 1), previous_end
+    return previous_end - (end - start), previous_end
+
+
+def trend_query(start, end, product, monthly):
+    source = DAILY_SALES
+    if product is not None:
+        source = PRODUCT_SALES
+    elif monthly and full_months(start, end):
+        source = MONTHLY_SALES
+    bucket = "cast(date_trunc('month', sales_day) as date)" if monthly else "sales_day"
+    return text(TREND.format(source=source, bucket=bucket))
+
+
 @st.cache_data(ttl=300, max_entries=1, show_spinner=False)
 def load_catalog():
     with connection() as conn:
@@ -115,7 +205,7 @@ def load_catalog():
 
 
 @st.cache_data(ttl=300, max_entries=64, show_spinner=False)
-def load_dashboard(start_day, end_day, category, product):
+def load_dashboard(start_day, end_day, category, product, monthly=True, split=True):
     params = {
         "start_day": start_day,
         "end_day": end_day,
@@ -127,6 +217,14 @@ def load_dashboard(start_day, end_day, category, product):
         check_access(conn)
         summary = dict(conn.execute(text(SUMMARY), params).mappings().one())
         categories = [dict(row) for row in conn.execute(text(CATEGORIES), params).mappings()]
+        previous_start, previous_end = previous_period(start_day, end_day)
+        previous_params = dict(params, start_day=previous_start, end_day=previous_end)
+        previous = dict(conn.execute(text(PREVIOUS), previous_params).mappings().one())
+        previous.update(start=previous_start, end=previous_end)
+        query = trend_query(start_day, end_day, product, monthly)
+        trend = [dict(row) for row in conn.execute(query, dict(params, split=split)).mappings()]
+    summary["previous"] = previous
+    summary["trend"] = trend
     return summary, categories, datetime.now(timezone.utc)
 
 
