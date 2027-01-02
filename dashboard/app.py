@@ -2,6 +2,7 @@ from collections import Counter
 
 import pandas as pd
 import streamlit as st
+from capacity_charts import capacity_panel
 from database import REPORTS, DashboardError
 from reporting import load_catalog, load_dashboard, refresh
 from sales_charts import sales_panel
@@ -115,7 +116,7 @@ def overview(data, categories, start, end, monthly, names):
 
 
 def production(data):
-    section("Factory plan", "By production date · All products, including planned future work.")
+    section("Factory plan", "Full reporting period · Planned hours for the whole factory, including future work.")
     a, b, c = st.columns(3)
     a.metric("Utilization", percent(data["utilization_pct"]), border=True)
     b.metric("Days above 80%", number(data["high_load_days"]), border=True)
@@ -124,6 +125,7 @@ def production(data):
         st.info("There are no days with positive capacity in this period.")
     if data["overload_days"]:
         st.warning("Planned hours exceed available hours on at least one day.")
+    capacity_panel(data["capacity_days"])
     section("Shipment timing", "By dispatch date · One shipment per order with a known deadline.")
     if data["eligible_orders"]:
         a, b, c = st.columns(3)

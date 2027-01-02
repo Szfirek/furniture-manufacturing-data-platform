@@ -111,6 +111,15 @@ SUMMARY = SCOPE + """
     from sales cross join shipping cross join capacity
 """
 
+CAPACITY_DAYS = """
+    select production_date, available_labor_hours, allocated_labor_hours,
+           order_labor_hours, stock_labor_hours, unmatched_labor_hours, free_labor_hours,
+           utilization_pct, is_high_load, is_over_capacity, load_band
+    from dbt_dev_marts.rpt_capacity_daily
+    where production_date between :start_day and :end_day
+    order by production_date
+"""
+
 CATEGORIES = SCOPE + """
     select category_name, count(distinct order_id) as orders, sum(quantity) as units,
            sum(revenue_after_discount) as order_value,
@@ -216,6 +225,9 @@ def load_dashboard(start_day, end_day, category, product, monthly=True, split=Tr
         conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         check_access(conn)
         summary = dict(conn.execute(text(SUMMARY), params).mappings().one())
+        summary["capacity_days"] = [
+            dict(row) for row in conn.execute(text(CAPACITY_DAYS), params).mappings()
+        ]
         categories = [dict(row) for row in conn.execute(text(CATEGORIES), params).mappings()]
         previous_start, previous_end = previous_period(start_day, end_day)
         previous_params = dict(params, start_day=previous_start, end_day=previous_end)
