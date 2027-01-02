@@ -48,7 +48,8 @@ SCOPE = """
         select cast(:category as text) as category, cast(:product as bigint) as product_id
     ),
     selected as (
-        select i.order_id, i.order_date, i.category_name, i.quantity, i.quantity_from_stock,
+        select i.order_id, i.order_date, i.category_name, i.product_id, i.product_name,
+               i.quantity, i.quantity_from_stock,
                i.quantity_to_produce, i.revenue_after_discount, i.cost_status,
                i.covered_revenue, i.estimated_cost, i.estimated_margin
         from dbt_dev_marts.rpt_order_items i
@@ -146,6 +147,23 @@ LATE_SHIPMENTS = SHIPMENT_SCOPE + """
     where shipment_timing = 'late'
     order by delay_days desc, shipped_date desc, order_id
     limit 20
+"""
+
+FULFILLMENT = SCOPE + """
+    select cast(date_trunc('month', order_date) as date) as period_start,
+           category_name, product_id, product_name,
+           sum(quantity) as units,
+           sum(quantity_from_stock) as stock_units,
+           sum(quantity_to_produce) as production_units,
+           count(*) filter (
+               where quantity is null or quantity <= 0
+                  or quantity_from_stock is null or quantity_from_stock < 0
+                  or quantity_to_produce is null or quantity_to_produce < 0
+                  or quantity_from_stock + quantity_to_produce <> quantity
+           ) as inconsistent_lines
+    from ordered
+    group by period_start, category_name, product_id, product_name
+    order by period_start, category_name, product_name, product_id
 """
 
 CAPACITY_DAYS = """
@@ -273,6 +291,9 @@ def load_dashboard(start_day, end_day, category, product, monthly=True, split=Tr
             summary["late_shipments"] = [
                 dict(row) for row in conn.execute(text(LATE_SHIPMENTS), params).mappings()
             ]
+        summary["fulfillment"] = [
+            dict(row) for row in conn.execute(text(FULFILLMENT), params).mappings()
+        ]
         summary["capacity_days"] = [
             dict(row) for row in conn.execute(text(CAPACITY_DAYS), params).mappings()
         ]

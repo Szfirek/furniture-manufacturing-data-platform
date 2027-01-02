@@ -3,6 +3,7 @@
 !app.py
 !capacity_charts.py
 !database.py
+!fulfillment_charts.py
 !reporting.py
 !sales_charts.py
 !shipment_charts.py

@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 from capacity_charts import capacity_panel
 from database import REPORTS, DashboardError
+from fulfillment_charts import fulfillment_panel
 from reporting import load_catalog, load_dashboard, refresh
 from sales_charts import sales_panel
 from shipment_charts import shipment_panel
@@ -128,10 +129,7 @@ def production(data, start, end):
         st.warning("Planned hours exceed available hours on at least one day.")
     capacity_panel(data["capacity_days"])
     shipment_panel(data, start, end)
-    section("Fulfillment mix", "By order date · Share of ordered units.")
-    a, b = st.columns(2)
-    a.metric("From stock", percent(data["stock_pct"]), border=True)
-    b.metric("To production", percent(data["production_pct"]), border=True)
+    fulfillment_panel(data, start, end)
 
 
 def costs(data):
